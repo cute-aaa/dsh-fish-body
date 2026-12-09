@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: 检出本仓库（含插件素材与编码脚本）
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: 安装 ffmpeg（仅用于解码 webm，编码走原生 Swift）
         run: |
@@ -120,7 +120,7 @@ jobs:
           EOF
 
       - name: 发布到 GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.release.outputs.tag }}
           name: dsh-fish-body macOS 素材（HEVC-alpha .mov）${{ steps.release.outputs.tag }}

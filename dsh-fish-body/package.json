@@ -39,6 +39,8 @@
     "peerDependencies —— 运行时由宿主（DSH）提供的模块，本包不打包它们。dsh-* 的写法是「按次版本列举」而不是 `^0.2.0-rc.1`：semver 规定预发布版本只满足「同一 major.minor.patch 且带预发布」的范围，所以 `^0.2.0-rc.1` 匹配不到 0.2.1-rc.5 / 0.2.2-rc.5 这类宿主。宿主侧闸门用 includePrerelease 比对，两种写法都能过，但 npm 用户装包时走的是严格 semver，会 ERESOLVE。新增一个次版本的预发布就在这条 OR 链里补一段",
     "engines —— Node.js 兼容下限（由运行依赖 @electron/get@5.1.0 的 engines 决定）",
     "author / publishConfig —— author 写规范身份（与仓库根 .mailmap 的规范名同一人）；publishConfig.access=public 让首次 npm publish 不必再加 --access public",
+    "devDependencies.pixi* —— 只用于构建时从 node_modules 提取 UMD 到 assets/vendor；浏览器运行时读包内 vendor，不依赖消费者安装 Pixi 依赖树",
+    "pnpm.overrides —— 仅约束本仓库开发/CI 的传递依赖；undici 另有直接运行依赖，确保安装包消费者也拿到已修补版本",
     "================================================"
   ],
   "type": "module",
@@ -116,12 +118,21 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:ui": "node --test scripts/tests/*.test.mjs",
-    "check:runtime": "eslint --config eslint.runtime.config.js runtime/electron-helper"
+    "check:runtime": "eslint --config eslint.runtime.config.js runtime/electron-helper",
+    "check:audit": "pnpm audit --prod --registry=https://registry.npmjs.org --audit-level high"
   },
   "license": "MIT",
   "author": "cute-aaa <cute-aaa@users.noreply.github.com> (https://github.com/cute-aaa)",
   "publishConfig": {
     "access": "public"
+  },
+  "pnpm": {
+    "overrides": {
+      "fast-uri@3": "3.1.9",
+      "js-yaml@4": "4.3.2",
+      "undici@7": "7.30.1",
+      "ws": "8.23.2"
+    }
   },
   "engines": {
     "node": ">=22.12.0"
@@ -133,8 +144,7 @@
     "@electron/get": "^5.1.0",
     "mammoth": "^1.13.0",
     "openai": "7.39.0",
-    "pixi-live2d-display": "0.4.0",
-    "pixi.js": "6.5.10",
+    "undici": "^7.30.1",
     "zod": "4.6.7"
   },
   "dsh": {
@@ -181,6 +191,8 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "js-yaml": "^5.4.2",
     "playwright": "1.63.0",
+    "pixi-live2d-display": "0.4.0",
+    "pixi.js": "6.5.10",
     "prettier": "^3.9.6",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

@@ -42,6 +42,15 @@
   选项置灰并解释只能复制。
 - **云端 TTS 默认折叠**：初始收起，展开、保存、刷新后状态与值保持一致；本地 GSV 保持展开。
 
+### 安全与供应链
+
+- **运行依赖漏洞清零**：生产依赖安全审计为 0；直接锁定已修补的 undici，并将锁文件中的 ws、fast-uri、
+  js-yaml 传递版本更新到安全版本。
+- **缩小安装面**：Pixi / pixi-live2d-display 只用于构建时提取 UMD vendor，已移到开发依赖；消费者不再安装
+  其带入的 gh-pages/glob 依赖树，Live2D 仍使用包内 `assets/vendor`。
+- **发布链加固**：GitHub Actions 固定到不可变提交 SHA；extras 工作流只允许重建 `assets-*` 标签，防止误删
+  `v*` 版本 Release；CI 与发版流水线新增生产依赖漏洞门禁。
+
 ## v0.6.1
 
 ### 新增
