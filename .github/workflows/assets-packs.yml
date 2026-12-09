@@ -67,7 +67,7 @@ jobs:
       - name: 安装依赖
         run: pnpm install --frozen-lockfile
 
-      - name: 生成 extras zip（核心 8 段以外的全部 webm）
+      - name: 生成 extras zip（核心清单以外的全部 webm）
         shell: pwsh
         run: |
           $core = (Get-Content assets/core-anims.json -Raw | ConvertFrom-Json).core
@@ -90,11 +90,14 @@ jobs:
         run: |
           $zip = Join-Path $env:GITHUB_WORKSPACE 'anims-extra.zip'
           $out = Join-Path $env:RUNNER_TEMP 'packs.json'
+          $core = (Get-Content assets/core-anims.json -Raw | ConvertFrom-Json).core
+          $all = Get-ChildItem assets/webm -Filter *.webm -File
+          $extra = $all | Where-Object { $_.BaseName -notin $core }
           $url = "https://github.com/$env:REPO/releases/download/$env:TAG/anims-extra.zip"
           node scripts/packs-manifest.mjs --zip $zip --id anims-extra --kind anims `
-            --label "额外动画（106 段）" --license "CC-BY-NC-SA-4.0" `
+            --label "额外动画（$($extra.Count) 段）" --license "CC-BY-NC-SA-4.0" `
             --url $url --out $out `
-            --note "下载后立即可播；不含随包发布的 8 段核心动作"
+            --note "下载后立即可播；不含随包发布的 $($core.Count) 段核心动作"
           "===== 把下面这一条并进 assets/packs.json 的 packs 数组 ====="
           Get-Content $out -Raw
           "=========================================================="

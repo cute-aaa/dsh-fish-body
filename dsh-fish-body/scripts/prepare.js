@@ -71,7 +71,7 @@ console.log(`[prepare] ✓ assets/vendor: ${vendorFiles.map(([, name]) => name).
 // files 收敛为发布清单：这是本脚本唯一的写操作，幂等，不备份旧值。
 const pkg = JSON.parse(readFileSync(PKG, 'utf8'));
 // 动画只发「最小内置包」：逐文件列进 files[]，而不是整目录。
-// 这样仓库里仍留着全部 106 段（CI 靠它们打 extras 包），但 npm 包只带清单里的 9 段——
+// 这样仓库里仍留着全部 114 段（CI 靠它们打 105 段 extras 包），但 npm 包只带清单里的 9 段——
 // 想把目录整体加回来会让包重新长到 60MB+（见 assets/core-anims.json 的注释）。
 const CORE_ANIMS = JSON.parse(readFileSync(join(ROOT, 'assets', 'core-anims.json'), 'utf8')).core;
 if (!Array.isArray(CORE_ANIMS) || CORE_ANIMS.length === 0) {

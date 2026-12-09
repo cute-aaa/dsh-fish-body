@@ -4,14 +4,14 @@
     {
       "id": "anims-extra",
       "kind": "anims",
-      "label": "额外动画（106 段）",
+      "label": "额外动画（105 段）",
       "license": "CC-BY-NC-SA-4.0",
-      "bytes": 56957869,
-      "sha256": "96bdfeadcb72e8fa66f15311813028b5be00ed2d8fc2011e40233442404ea925",
+      "bytes": 56557472,
+      "sha256": "871312e0caf8e2c95967395d4618e2a5f1d6394536a505d52d651d98a92eafd8",
       "urls": [
         "https://github.com/cute-aaa/dsh-fish-body/releases/download/assets-v1/anims-extra.zip"
       ],
-      "files": 106,
+      "files": 105,
       "note": "下载后立即可播；不含随包发布的 9 段核心动作"
     }
   ]
