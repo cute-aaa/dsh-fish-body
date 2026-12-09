@@ -17,6 +17,7 @@ import type { Feedback } from './feedback.ts';
 import { pickFile, pickFolder } from './layout-api.ts';
 import type { SettingsRuntime } from './runtime.ts';
 import { INPUT_CLASS, makeUiKit } from './ui.ts';
+import { publicPath, publicText } from './public-path.ts';
 
 /** 角色卡的输入。 */
 export interface CharacterCardProps {
@@ -57,6 +58,7 @@ export function makeCharacterCard(rt: SettingsRuntime): FunctionComponent<Charac
     // 角色选择只在本地：点「应用」才把 personaCharacter + 正文（+ 可选名字）一起写进草稿。
     const [pickedId, setPickedId] = useState<string | null>(null);
     const [customDraft, setCustomDraft] = useState<string | null>(null);
+    const [customRawDraft, setCustomRawDraft] = useState<string | null>(null);
     const [needsExternalApproval, setNeedsExternalApproval] = useState(false);
     const [importOpen, setImportOpen] = useState(false);
     const at = 'pets.' + props.petIndex;
@@ -66,7 +68,9 @@ export function makeCharacterCard(rt: SettingsRuntime): FunctionComponent<Charac
     const disabled = busy || !persona.ready;
     const chosenSourceId = sourceId ?? persona.sources.find((item) => item.scannable && item.installed)?.id ?? '';
     const selectedSource = persona.sources.find((item) => item.id === chosenSourceId) ?? null;
-    const customPath = customDraft ?? integrations.view?.persona.path ?? '';
+    const customPathRaw = integrations.view?.persona.path ?? '';
+    const customPath = customDraft ?? publicPath(customPathRaw);
+    const customPathToSave = customDraft === null ? customPathRaw : (customRawDraft ?? customDraft);
     const isCustomSource = selectedSource?.id === 'custom';
 
     /** 保存自定义路径后立即扫描；外部路径由服务端要求二次确认。 */
@@ -74,10 +78,12 @@ export function makeCharacterCard(rt: SettingsRuntime): FunctionComponent<Charac
       const saved = await integrations.savePersona(path.trim(), approve);
       if (!saved.ok) {
         setNeedsExternalApproval(saved.reason === 'external-approval-required');
-        report({ kind: 'err', text: saved.message });
+        report({ kind: 'err', text: publicText(saved.message) });
         return;
       }
       setNeedsExternalApproval(false);
+      setCustomDraft(null);
+      setCustomRawDraft(null);
       // 保存后让服务端从持久化配置取路径：外部授权过的路径不应再走「本次请求必须落在默认根内」的闸门。
       await persona.scan('custom');
     };
@@ -88,12 +94,13 @@ export function makeCharacterCard(rt: SettingsRuntime): FunctionComponent<Charac
           ? await pickFile(t('characterCustomPickFile'), ['.json', '.png', '.md', '.txt'])
           : await pickFolder(t('characterCustomPickFolder'));
       if (outcome.kind === 'picked') {
-        setCustomDraft(outcome.path);
+        setCustomDraft(publicPath(outcome.path));
+        setCustomRawDraft(outcome.path);
         setNeedsExternalApproval(false);
         return;
       }
       if (outcome.kind === 'unsupported')
-        report({ kind: 'err', text: outcome.message || t('characterCustomPickFailed') });
+        report({ kind: 'err', text: publicText(outcome.message || t('characterCustomPickFailed')) });
     };
 
     /** 来源下拉：未安装项置灰并显示期望路径。 */
@@ -158,7 +165,7 @@ export function makeCharacterCard(rt: SettingsRuntime): FunctionComponent<Charac
                 onClick: () => {
                   if (selectedSource === null) return;
                   if (selectedSource.id === 'custom' && customPath.trim() !== '') {
-                    void saveCustomAndScan(customPath, false);
+                    void saveCustomAndScan(customPathToSave, false);
                     return;
                   }
                   void persona.scan(selectedSource.id);
@@ -183,6 +190,7 @@ export function makeCharacterCard(rt: SettingsRuntime): FunctionComponent<Charac
                     disabled: disabled || integrations.busy,
                     onChange: (e: ChangeEvent<HTMLInputElement>) => {
                       setCustomDraft(e.target.value);
+                      setCustomRawDraft(e.target.value);
                       setNeedsExternalApproval(false);
                     },
                   }),
@@ -213,7 +221,7 @@ export function makeCharacterCard(rt: SettingsRuntime): FunctionComponent<Charac
                       type: 'button',
                       className: 'dsh-pet-cfg__btn is-primary is-sm',
                       disabled: disabled || integrations.busy || customPath.trim() === '',
-                      onClick: () => void saveCustomAndScan(customPath, false),
+                      onClick: () => void saveCustomAndScan(customPathToSave, false),
                       children: integrations.busy ? t('characterCustomSaving') : t('characterCustomSaveScan'),
                     }),
                   ],
@@ -232,7 +240,7 @@ export function makeCharacterCard(rt: SettingsRuntime): FunctionComponent<Charac
                   type: 'button',
                   className: 'dsh-pet-cfg__btn is-sm is-primary',
                   disabled: integrations.busy,
-                  onClick: () => void saveCustomAndScan(customPath, true),
+                  onClick: () => void saveCustomAndScan(customPathToSave, true),
                   children: t('characterCustomApprove'),
                 }),
                 h('button', {
@@ -245,12 +253,20 @@ export function makeCharacterCard(rt: SettingsRuntime): FunctionComponent<Charac
               ],
             })
           : null,
-        customNote !== '' ? note(customNote, integrations.view?.persona.state !== 'ok') : null,
-        integrations.message !== '' ? note(integrations.message, integrations.failed) : null,
+        customNote !== '' ? note(publicText(customNote), integrations.view?.persona.state !== 'ok') : null,
+        integrations.message !== '' ? note(publicText(integrations.message), integrations.failed) : null,
         // 未安装来源的期望路径：逐条列出（路径只由宿主给，客户端不拼）
         ...persona.sources
           .filter((source) => !source.installed && source.expectedPath !== null)
-          .map((source) => note(t('characterExpectedPath').replace('{path}', String(source.expectedPath)), true)),
+          .map((source) =>
+            note(
+              t('characterExpectedPath').replace(
+                '{path}',
+                publicPath(source.expectedPathDisplay ?? String(source.expectedPath)),
+              ),
+              true,
+            ),
+          ),
 
         // 角色：下拉 + 应用 / 删除 + 同时改名字
         h('div', {

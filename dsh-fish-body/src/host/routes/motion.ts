@@ -4,8 +4,11 @@
  * 依赖（PetRouteDeps）显式传入，模块内不读全局、不建状态。
  * @module dsh-fish-body/src/host/routes/motion
  */
-import { readAllConfig } from '../config.ts';
-import { decideAnim } from '../anim.ts';
+import { findPetInstance, readAllConfig } from '../config.ts';
+import { animationNames, decideAnim } from '../anim.ts';
+import { animationAssetDirs, availableAnimationNames, listAnimationFiles } from '../animation-files.ts';
+import { resolveAsset } from '../http.ts';
+import { poolLayerDirs } from '../pool/roots.ts';
 import { decidePosition, decideThrow, positionLeafData } from '../motion-cue.ts';
 import { normalizePoseInput } from '../pose.ts';
 import { displayCovers } from '../surface.ts';
@@ -15,8 +18,49 @@ import { failResult, invalidJson, methodNotAllowed, okResult } from './result.ts
 
 /** 动作与位置领域：未命中返回 undefined，命中返回应答。 */
 export async function handleMotionRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
-  const { configPaths, lockBlocked, playback, pose, requirePet, state, surfaceBlocked } = deps;
+  const {
+    configPaths,
+    lockBlocked,
+    playback,
+    petConfigDir,
+    poolRoots,
+    packsRoot,
+    pose,
+    requirePet,
+    state,
+    surfaceBlocked,
+    userRootFor,
+    assetRootFor,
+  } = deps;
   const { body, method, rest, url } = input;
+
+  /** 与 `/thumb` 相同的动画目录链；资源包、池、用户与包内都参与。 */
+  const animationDirsOf = (entry: string): string[] => {
+    const fromPool = entry === 'pool';
+    const poolDirs = typeof poolRoots === 'function' ? poolLayerDirs(poolRoots(), 'webm') : [];
+    return animationAssetDirs({
+      extraAnimDir: fromPool ? undefined : resolveAsset(petConfigDir, entry + '-animation'),
+      poolDirs,
+      packsRoot,
+      userDirs: fromPool || typeof userRootFor !== 'function' ? [] : [userRootFor('.webm')],
+      packageDirs: fromPool || typeof assetRootFor !== 'function' ? [] : [assetRootFor('.webm')],
+    });
+  };
+
+  // 动作清单：只返回配置声明且磁盘实际存在的动画。浏览器与桌面右键菜单在成功后据此过滤，
+  // 请求失败则保留配置菜单，避免因一次探测失败让整个动作层级消失。
+  if (rest === 'animations') {
+    if (method !== 'GET') return methodNotAllowed();
+    try {
+      const who = requirePet(url.searchParams, () => readAllConfig(configPaths));
+      if (!who.ok) return who.res;
+      const dirs = animationDirsOf(who.entry);
+      const names = availableAnimationNames(animationNames(who.conf.animations), listAnimationFiles(dirs));
+      return okResult({ ok: true, petId: who.petId, names });
+    } catch (e) {
+      return failResult('generate-error', e instanceof Error ? e.message : String(e));
+    }
+  }
 
   // 点播动画：POST /anim?pet=，name 与 url 恰好给一个。
   //   name = 池内动画名，效果与右键「动作」完全一致（两端复用同一个菜单动作处理函数），
@@ -36,12 +80,17 @@ export async function handleMotionRoutes(deps: PetRouteDeps, input: RouteInput):
     const o = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
     try {
       const cfg = readAllConfig(configPaths);
+      // 先按请求里的 pet 找到素材根；未知宠物仍交给 decideAnim 产生统一错误。
+      const requested = String(url.searchParams.get('pet') ?? '');
+      const found = requested.trim() === '' ? undefined : findPetInstance(cfg, requested.trim());
+      const available = found === undefined ? undefined : listAnimationFiles(animationDirsOf(found.entry));
       const d = decideAnim({
         cfg,
-        requested: String(url.searchParams.get('pet') ?? ''),
+        requested,
         name: o.name,
         url: o.url,
         facing: o.facing,
+        ...(available === undefined ? {} : { available }),
       });
       if (!d.ok) return failResult(d.reason, d.message);
       // 显示端对齐：不满足 → pet-not-displayed（+ 实际 display），早于锁门禁

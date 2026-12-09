@@ -84,9 +84,9 @@ function sourceOf(raw: string): { ok: true; path: string; stat: Stats } | AssetI
   }
 }
 
-/** 目标已存在且未允许覆盖。 */
-function conflict(target: string): AssetImportFailure {
-  return { ok: false, reason: 'import-conflict', message: `目标已存在：${target}` };
+/** 目标已存在且未允许覆盖；提示只显示数据根内相对路径或末两级。 */
+function conflict(target: string, userRoot: string): AssetImportFailure {
+  return { ok: false, reason: 'import-conflict', message: `目标已存在：${displayPathOf(userRoot, target)}` };
 }
 
 /** 文件扩展名是否在允许集合内。 */
@@ -204,10 +204,17 @@ function checkFileSize(size: number, limit: number, label: string): AssetImportF
     : { ok: false, reason: 'import-too-large', message: `${label}超过 ${Math.round(limit / 1024 / 1024)} MiB` };
 }
 
-/** 落点展示路径：根内给相对路径，根外保留绝对路径。 */
+/** 落点展示路径：根内给相对路径，根外只保留末两级。 */
 function displayPathOf(userRoot: string, target: string): string {
   const rel = relative(userRoot, target);
-  return rel === '' || rel.startsWith('..') || isAbsolute(rel) ? target : rel;
+  if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) return rel;
+  const parts = target
+    .replace(/\\/g, '/')
+    .replace(/^[A-Za-z]:/, '')
+    .split('/')
+    .filter((part) => part !== '' && part !== '.' && part !== '..');
+  const tail = parts.slice(-2);
+  return tail.length === 0 ? '…' : '…/' + tail.join('/');
 }
 
 /** 导入皮肤：layered/live2d 是目录，webm 是单个文件。 */
@@ -222,7 +229,7 @@ function importSkin(
       return { ok: false, reason: 'import-unsupported', message: 'webm 皮肤只能导入 .webm 文件' };
     }
     const target = join(ctx.skinsDir, 'webm', basename(source.path));
-    if (existsSync(target) && request.overwrite !== true) return conflict(target);
+    if (existsSync(target) && request.overwrite !== true) return conflict(target, ctx.userRoot);
     try {
       copyFileAtomically(source.path, target, request.overwrite === true);
     } catch (error) {
@@ -259,7 +266,7 @@ function importSkin(
   }
   const id = basename(source.path);
   const target = join(ctx.skinsDir, request.renderer, id);
-  if (existsSync(target) && request.overwrite !== true) return conflict(target);
+  if (existsSync(target) && request.overwrite !== true) return conflict(target, ctx.userRoot);
   try {
     copyDirAtomically(source.path, target, request.overwrite === true);
   } catch (error) {
@@ -340,7 +347,7 @@ function importSfx(
     if (typeof resolved !== 'string') return resolved;
     target = resolved;
   }
-  if (existsSync(target) && request.overwrite !== true) return conflict(target);
+  if (existsSync(target) && request.overwrite !== true) return conflict(target, ctx.userRoot);
   try {
     copyFileAtomically(source.path, target, request.overwrite === true);
   } catch (error) {
@@ -374,7 +381,7 @@ function importSessionFish(
   const tooLarge = checkFileSize(source.stat.size, ASSET_IMPORT_MAX_SESSION_FISH_BYTES, '会话鱼文件');
   if (tooLarge !== undefined) return tooLarge;
   const target = join(ctx.sessionFishDir, basename(source.path));
-  if (existsSync(target) && request.overwrite !== true) return conflict(target);
+  if (existsSync(target) && request.overwrite !== true) return conflict(target, ctx.userRoot);
   try {
     copyFileAtomically(source.path, target, request.overwrite === true);
   } catch (error) {

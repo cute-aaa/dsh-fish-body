@@ -13,8 +13,14 @@ import type { SfxFolderTarget } from '../../shared/types.ts';
 
 /** 打开结果。 */
 export type OpenFolderOutcome =
-  | { readonly ok: true; readonly path: string; readonly created: boolean }
-  | { readonly ok: false; readonly reason: 'not-found'; readonly path: string; readonly message: string }
+  | { readonly ok: true; readonly path: string; readonly displayPath: string; readonly created: boolean }
+  | {
+      readonly ok: false;
+      readonly reason: 'not-found';
+      readonly path: string;
+      readonly displayPath: string;
+      readonly message: string;
+    }
   | { readonly ok: false; readonly reason: 'failed'; readonly message: string };
 
 /**
@@ -41,15 +47,17 @@ export async function openFolderOf(which: FolderTarget, petId?: string, create =
       ok?: unknown;
       reason?: unknown;
       path?: unknown;
+      displayPath?: unknown;
       message?: unknown;
       created?: unknown;
     } | null;
-    if (payload?.ok === true && typeof payload.path === 'string') {
-      return { ok: true, path: payload.path, created: payload.created === true };
+    const displayPath = typeof payload?.displayPath === 'string' ? payload.displayPath : '';
+    if (payload?.ok === true && typeof payload.path === 'string' && displayPath !== '') {
+      return { ok: true, path: payload.path, displayPath, created: payload.created === true };
     }
     const message = typeof payload?.message === 'string' ? payload.message : '';
-    if (payload?.reason === 'not-found' && typeof payload.path === 'string') {
-      return { ok: false, reason: 'not-found', path: payload.path, message };
+    if (payload?.reason === 'not-found' && typeof payload.path === 'string' && displayPath !== '') {
+      return { ok: false, reason: 'not-found', path: payload.path, displayPath, message };
     }
     return { ok: false, reason: 'failed', message };
   } catch {

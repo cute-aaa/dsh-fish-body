@@ -19,7 +19,11 @@ interface Node {
 }
 
 const h = ((tag: unknown, props: Record<string, unknown>) => ({ tag, props })) as unknown as typeof jsx;
-const Card = makeVoiceProviderCard({ h, t: (key: string) => key } as never);
+const Card = makeVoiceProviderCard({
+  h,
+  t: (key: string) => key,
+  useState: <T>(init: T) => [init, () => {}] as [T, (next: T) => void],
+} as never);
 
 /** 把虚拟树摊平：`field()` 会把控件包在 label 里，所以要递归 children。 */
 function flatten(node: unknown): Node[] {
@@ -32,6 +36,7 @@ function flatten(node: unknown): Node[] {
 /** 一份最小输入；各用例只覆盖自己关心的几项。 */
 const props = (patch: Partial<VoiceProviderCardProps> = {}): VoiceProviderCardProps =>
   ({
+    id: 'cloud',
     busy: false,
     name: 'DeepSeek 云端语音（按量计费）',
     available: true,
@@ -223,5 +228,31 @@ describe('VoiceProviderCard —— 其它分支没被弄坏', () => {
     assert.equal(input?.props.placeholder, 'voiceProviderSecretSaved');
     const clear = flatten(tree).find((node) => node.tag === 'button');
     assert.deepEqual(clear?.props.children, ['voiceProviderSecretClear']);
+  });
+});
+
+describe('VoiceProviderCard —— 可折叠卡', () => {
+  test('defaultCollapsed 初始收起并把状态放在摘要行', () => {
+    const tree = Card(props({ id: 'cloud', fields: [voiceField], collapsible: true, defaultCollapsed: true }));
+    const toggle = flatten(tree).find((node) => node.tag === 'button' && 'aria-expanded' in node.props);
+    assert.ok(toggle, '可折叠卡要有展开按钮');
+    assert.equal(toggle.props['aria-expanded'], false);
+    assert.match(String(toggle.props.className), /dsh-pet-cfg__foldToggle/);
+    const summary = flatten(toggle.props.children).find((node) => node.props.className === 'dsh-pet-cfg__foldSummary');
+    assert.equal(summary?.props.children, 'voiceProviderReady');
+    assert.equal(
+      flatten(tree).some((node) => node.tag === 'select'),
+      true,
+      '正文仍渲染，收起只做视觉裁剪',
+    );
+  });
+
+  test('非折叠卡没有开合按钮，保持原有卡头', () => {
+    const tree = Card(props({ fields: [voiceField] }));
+    assert.equal(
+      flatten(tree).some((node) => node.tag === 'button' && 'aria-expanded' in node.props),
+      false,
+    );
+    assert.ok(flatten(tree).some((node) => node.props.className === 'dsh-pet-cfg__cardHead'));
   });
 });

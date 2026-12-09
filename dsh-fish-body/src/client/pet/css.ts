@@ -25,6 +25,11 @@ const PET_CSS = [
   // （见 animation/animation.ts 的 handoff）。
   '.dsh-pet-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;visibility:hidden;transform-origin:center;filter:url(#dsh-pet-alpha-fix)}',
   '.dsh-pet-video.is-front{visibility:visible}',
+  // 渲染失败不能只留透明舞台：固定贴在舞台中央，文字与重试按钮都可交互。
+  '.dsh-pet-render-error{position:absolute;left:50%;top:50%;z-index:2;display:flex;align-items:center;gap:8px;max-width:min(360px,90%);padding:8px 10px;border:1px solid var(--pet-error-border,#d33);border-radius:8px;background:var(--pet-error-bg,rgba(255,255,255,.97));box-shadow:var(--pet-error-shadow,0 6px 20px rgba(0,0,0,.18));pointer-events:auto;transform:translate(-50%,-50%)}',
+  '.dsh-pet-render-error__message{min-width:0;color:var(--pet-error-text,#c22);font-size:var(--dsh-pet-font-tip,12px);line-height:1.45;overflow-wrap:anywhere}',
+  '.dsh-pet-render-error__retry{flex:none;min-height:24px;padding:0 8px;border:1px solid var(--pet-error-button-border,rgba(0,0,0,.2));border-radius:6px;background:transparent;color:var(--pet-error-button-text,#222);font:inherit;font-size:var(--dsh-pet-font-tip,12px);cursor:pointer}',
+  '.dsh-pet-render-error__retry:focus-visible{outline:none;box-shadow:var(--pet-focus-ring,0 0 0 2px #4a7dff)}',
   // 触屏拖拽必需：缺 touch-action:none 时浏览器会把手势判成滚动并触发 pointercancel；
   // 两条 -webkit-* 抑制长按选中与 iOS 长按系统菜单。
   `.dsh-pet-hit{position:absolute;pointer-events:auto;cursor:url("${ROUTE_PATH}/pic/cursor-grab.png") 16 16, grab;z-index:1;touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none}`,

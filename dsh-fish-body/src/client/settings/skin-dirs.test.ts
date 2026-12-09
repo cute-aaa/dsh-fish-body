@@ -169,4 +169,47 @@ describe('SkinDirs —— empty 与 missing 分开', () => {
       .filter((value) => value !== '');
     assert.ok(which.includes('pool-bucket-live2d'), '缺目录也要能一键打开去放文件');
   });
+
+  test('徽标与动作在同一个尾列容器内，不分别占网格列', () => {
+    const tree = render();
+    const rows = flatten(tree).filter((node) => String(node.props.className ?? '').includes('__treeRow'));
+    const live2d = rows.find((row) => flatten(row.props.children).some((node) => node.props.children === 'live2d/'));
+    assert.ok(live2d);
+    const actions = flatten(live2d.props.children).filter(
+      (node) => node.props.className === 'dsh-pet-cfg__treeActions',
+    );
+    assert.equal(actions.length, 1, '一行只能有一个尾列动作容器');
+    const actionText = flatten(actions[0].props.children).map((node) => String(node.props.children ?? ''));
+    assert.ok(actionText.includes('skinDirsBadgeMissing'), '徽标在同一个动作容器里');
+    assert.ok(
+      flatten(actions[0].props.children).some((node) => node.props.which === 'pool-bucket-live2d'),
+      '打开按钮也在同一个动作容器里',
+    );
+    assert.equal(
+      flatten(rows[0].props.children).filter((node) => node.props.className === 'dsh-pet-cfg__treeBadge').length,
+      0,
+      '徽标不能作为树的直接子列',
+    );
+  });
+
+  test('旧宿主缺 displayDir：目录只显示末两级', () => {
+    const legacy = {
+      ...resources,
+      resources: {
+        ...resources.resources,
+        renderers: {
+          ...resources.resources.renderers,
+          layered: bucket({ dir: 'D:/AI/private/layered' }),
+          webm: bucket({ dir: 'D:/AI/private/webm', count: 3 }),
+        },
+      },
+    };
+    const tree = SkinDirs({ resources: legacy, busy: false } as never);
+    const titles = flatten(tree)
+      .map((node) => node.props?.title)
+      .filter((value): value is string => typeof value === 'string')
+      .join('\n');
+    assert.doesNotMatch(titles, /D:[/\\]/);
+    assert.match(titles, /…\/private\/layered/);
+  });
 });

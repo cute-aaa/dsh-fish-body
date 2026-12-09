@@ -71,7 +71,7 @@ console.log(`[prepare] ✓ assets/vendor: ${vendorFiles.map(([, name]) => name).
 // files 收敛为发布清单：这是本脚本唯一的写操作，幂等，不备份旧值。
 const pkg = JSON.parse(readFileSync(PKG, 'utf8'));
 // 动画只发「最小内置包」：逐文件列进 files[]，而不是整目录。
-// 这样仓库里仍留着全部 106 段（CI 靠它们打 extras 包），但 npm 包只带这 8 段——
+// 这样仓库里仍留着全部 106 段（CI 靠它们打 extras 包），但 npm 包只带清单里的 9 段——
 // 想把目录整体加回来会让包重新长到 60MB+（见 assets/core-anims.json 的注释）。
 const CORE_ANIMS = JSON.parse(readFileSync(join(ROOT, 'assets', 'core-anims.json'), 'utf8')).core;
 if (!Array.isArray(CORE_ANIMS) || CORE_ANIMS.length === 0) {
@@ -123,7 +123,7 @@ const keep = [
   'assets/packs.json',
   // 最小内置包的清单本身也随包发：用户能看出「哪些动画是随包带的、其余要走 extras」。
   'assets/core-anims.json',
-  // webm 的来源记录：8 段核心动画拆成逐文件白名单后，目录本身不会自动带上这份说明。
+  // webm 的来源记录：核心动画拆成逐文件白名单后，目录本身不会自动带上这份说明。
   'assets/webm/SOURCE.md',
   // 内置分层皮肤的清单：与 core-anims.json 同一用途（内置了什么、其余去哪里拿）。
   'assets/core-skins.json',

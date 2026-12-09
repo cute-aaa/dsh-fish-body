@@ -15,10 +15,12 @@ export const CARDS_CSS = [
   '.dsh-pet-cfg__group{display:contents}',
 
   '.dsh-pet-cfg__card{display:flex;flex-direction:column;gap:12px;padding:var(--pcg-pad-y) var(--pcg-pad-x);border:1px solid var(--dsw-alias-settings-card-stroke,var(--dsw-alias-border-l2));border-radius:var(--pcg-radius);background:var(--dsw-alias-settings-card-fill,transparent);min-width:0}',
-  '.dsh-pet-cfg__cardHead{display:flex;align-items:center;gap:6px;min-height:20px;min-width:0}',
-  '.dsh-pet-cfg__cardTitle{font-size:var(--pcg-fs-title);letter-spacing:var(--pet-tracking-title);font-weight:500;line-height:20px;color:var(--dsw-alias-label-primary);min-width:0}',
-  // 卡头右侧动作（打开文件夹 / 删除这只）。标题与问号保持左对齐，动作贴右。
-  '.dsh-pet-cfg__cardActions{display:flex;align-items:center;gap:6px;margin-left:auto;flex:none}',
+  '.dsh-pet-cfg__cardHead{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px;min-height:20px;min-width:0}',
+  // 标题、问号和改动点必须作为一组，不能各自被 flex 压缩；动作放不下时整组换到下一行。
+  '.dsh-pet-cfg__cardHeading{display:flex;align-items:center;gap:6px;flex:0 0 auto;min-width:0;max-width:100%}',
+  '.dsh-pet-cfg__cardTitle{font-size:var(--pcg-fs-title);letter-spacing:var(--pet-tracking-title);font-weight:500;line-height:20px;color:var(--dsw-alias-label-primary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.dsh-pet-cfg__cardActions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:1 1 auto;flex-wrap:wrap;margin-left:auto;min-width:0}',
+  '.dsh-pet-cfg__cardActions>*{min-width:0}',
 
   // 小节：同一张卡里的第二层分组。只有相邻小节之间才画分隔线，第一段紧跟卡头时不画。
   '.dsh-pet-cfg__section{display:flex;flex-direction:column;gap:10px;min-width:0}',
@@ -76,8 +78,11 @@ export const CARDS_CSS = [
   '.dsh-pet-cfg__card.is-fold{gap:0}',
   '.dsh-pet-cfg__foldToggle{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;min-height:20px;padding:0;border:none;border-radius:4px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;outline:none}',
   '.dsh-pet-cfg__foldToggle:focus-visible{box-shadow:var(--pet-focus-ring)}',
+  '.dsh-pet-cfg__foldSummary{flex:1 1 120px;min-width:0;margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--pcg-fs-label);line-height:18px;color:var(--dsw-alias-label-tertiary);text-align:right}',
+  '.dsh-pet-cfg__foldSummary.is-err{color:var(--dsw-alias-state-error-primary)}',
   // 箭头用小三角而不是字符：不依赖字体、缩进也不受行高影响。
   '.dsh-pet-cfg__chevron{flex:none;margin-left:auto;width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid currentColor;color:var(--dsw-alias-label-tertiary);transition:transform var(--pet-dur-fast) var(--pet-ease)}',
+  '.dsh-pet-cfg__foldSummary+.dsh-pet-cfg__chevron{margin-left:0}',
   '.dsh-pet-cfg__chevron.is-open{transform:rotate(180deg)}',
   '.dsh-pet-cfg__fold{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--pet-dur) var(--pet-ease)}',
   '.dsh-pet-cfg__card.is-open .dsh-pet-cfg__fold{grid-template-rows:1fr}',
@@ -128,13 +133,15 @@ export const CARDS_CSS = [
   // 缩进靠前缀字符串本身（`white-space:pre`），所以层级不会因为字号或缩放而错位。
   // 说明允许换行：它是给人读的整句，截断或横向滚动都只会让人放弃读它。
   '.dsh-pet-cfg__tree{display:flex;flex-direction:column;gap:2px;min-width:0;padding:2px 0}',
-  '.dsh-pet-cfg__treeRow{display:grid;grid-template-columns:auto minmax(0,max-content) minmax(0,1fr) auto;align-items:baseline;gap:8px;font-size:var(--pcg-fs-label);line-height:18px}',
+  '.dsh-pet-cfg__treeRow{display:grid;grid-template-columns:auto minmax(0,max-content) minmax(0,1fr) auto;align-items:start;gap:8px;font-size:var(--pcg-fs-label);line-height:18px}',
   '.dsh-pet-cfg__treePrefix{grid-column:1;white-space:pre;user-select:none;color:var(--dsw-alias-label-tertiary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace}',
   // 名字可选中复制：排障时用户要能直接把 logs.txt 的路径贴出来。
   '.dsh-pet-cfg__treeName{grid-column:2;color:var(--dsw-alias-label-primary);font-weight:400;white-space:nowrap;user-select:text}',
   // 说明：次要色、小半档，长度不受限（换行而不是省略号）。
   '.dsh-pet-cfg__treeDesc{grid-column:3;min-width:0;color:var(--dsw-alias-label-tertiary);font-size:var(--pcg-fs-meta);letter-spacing:var(--pet-tracking-meta);line-height:16px;word-break:break-word}',
-  '.dsh-pet-cfg__treeRow>.dsh-pet-cfg__folderBtn{grid-column:4;justify-self:start}',
+  // 徽标与一行里的所有按钮只能共用一个网格单元；分开占第 4 列会互相覆盖并把动作挤到下一行。
+  '.dsh-pet-cfg__treeActions{grid-column:4;display:flex;align-items:center;justify-content:flex-start;gap:6px;flex-wrap:wrap;min-width:0}',
+  '.dsh-pet-cfg__treeActions>.dsh-pet-cfg__actions{flex-wrap:wrap;min-width:0}',
   // 还没产生的目录降一级：与「有东西」区分开，避免用户去找不存在的文件夹。
   '.dsh-pet-cfg__treeRow.is-missing .dsh-pet-cfg__treeName{color:var(--dsw-alias-label-tertiary)}',
   // 根行顶格、没有枝干：靠半档字重顶上「这是整棵树的根」，不需要缩进或额外图标。
@@ -142,9 +149,9 @@ export const CARDS_CSS = [
   '.dsh-pet-cfg__treeRow.is-root{grid-template-columns:minmax(0,max-content) minmax(0,1fr) auto}',
   '.dsh-pet-cfg__treeRow.is-root .dsh-pet-cfg__treeName{grid-column:1;font-weight:500}',
   '.dsh-pet-cfg__treeRow.is-root .dsh-pet-cfg__treeDesc{grid-column:2}',
-  '.dsh-pet-cfg__treeRow.is-root>.dsh-pet-cfg__folderBtn{grid-column:3}',
+  '.dsh-pet-cfg__treeRow.is-root>.dsh-pet-cfg__treeActions{grid-column:3}',
   // 只读参考那一组的徽标：只靠描边与字色区分，不上底色（一列徽标涂色会盖过目录名）。
-  '.dsh-pet-cfg__treeBadge{grid-column:4;justify-self:start;padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--pcg-radius-pill);font-size:var(--pcg-fs-meta);letter-spacing:var(--pet-tracking-meta);line-height:16px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}',
+  '.dsh-pet-cfg__treeBadge{padding:0 6px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--pcg-radius-pill);font-size:var(--pcg-fs-meta);letter-spacing:var(--pet-tracking-meta);line-height:16px;color:var(--dsw-alias-label-tertiary);white-space:nowrap}',
 
   // 快捷键的键帽：看着像一颗键，点一下进捕获态。等宽字体 + 固定最小宽度，改绑后整列不会跳。
   '.dsh-pet-cfg__keycap{min-width:64px;padding:2px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:var(--pcg-radius-sm);background:var(--dsw-alias-interactive-bg-active);color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Courier New",monospace;font-size:var(--pcg-fs-meta);line-height:18px;cursor:pointer;white-space:nowrap}',

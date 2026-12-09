@@ -176,8 +176,18 @@ describe('cardHead —— 卡片头', () => {
 
   test('第四个参数是卡头右侧动作，包一层贴右容器', () => {
     const head = ui.cardHead('音效', '说明', undefined, h('button', { children: '打开文件夹' }));
+    const [heading] = byClass(head, 'dsh-pet-cfg__cardHeading');
     const [actions] = byClass(head, 'dsh-pet-cfg__cardActions');
+    assert.ok(heading, '标题与问号要作为同一组参与换行');
     assert.ok(actions, '动作要有自己的容器');
+    assert.ok(
+      flatten(heading.props.children).some((node) => node.props.children === '音效'),
+      '标题留在标题组内',
+    );
+    assert.ok(
+      flatten(heading.props.children).some((node) => node.props.className === 'dsh-pet-cfg__q'),
+      '问号留在标题组内',
+    );
     assert.equal(byClass(actions, '').length > 0, true);
   });
 });

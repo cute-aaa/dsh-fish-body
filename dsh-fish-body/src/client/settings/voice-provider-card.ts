@@ -13,9 +13,12 @@ import type { jsx } from 'react/jsx-runtime';
 import type { VoiceFieldView } from '../../shared/voice-providers.ts';
 import type { SettingsRuntime } from './runtime.ts';
 import { makeUiKit, INPUT_CLASS } from './ui.ts';
+import { publicText } from './public-path.ts';
 
 /** 接入卡的输入。 */
 export interface VoiceProviderCardProps {
+  /** 实现 id：用于折叠正文的稳定 id。 */
+  readonly id: string;
   /** 保存中或配置未就绪时禁用控件。 */
   readonly busy: boolean;
   /** 实现展示名（「GSV（本地 GPT-SoVITS）」/「云端语音（骨架）」）。 */
@@ -72,6 +75,10 @@ export interface VoiceProviderCardProps {
    * 独有的动作，写进卡片就会变成第二个 `id === 'gsv'` 分支。
    */
   readonly beforeActions?: ReturnType<typeof jsx> | null;
+  /** 是否允许收起正文；云端接入只偶尔调整，默认收起能减少设置页常驻高度。 */
+  readonly collapsible?: boolean;
+  /** 首次渲染是否收起；只在组件首次挂载时读取。 */
+  readonly defaultCollapsed?: boolean;
 }
 
 /** 上一次动作的结论（保存或启停）。 */
@@ -105,13 +112,14 @@ export function actionStatusOf(message: string, processMessage: string): VoiceAc
  * @returns 卡片组件；`fields` 为空时整张卡不渲染。
  */
 export function makeVoiceProviderCard(rt: SettingsRuntime): FunctionComponent<VoiceProviderCardProps> {
-  const { h, t } = rt;
-  const { cardHead, field } = makeUiKit({ h, t });
+  const { h, t, useState } = rt;
+  const { cardHead, field, foldCard } = makeUiKit({ h, t });
 
   return function VoiceProviderCard(props: VoiceProviderCardProps) {
+    const [open, setOpen] = useState(props.defaultCollapsed !== true);
     if (props.fields.length === 0) return null;
     // 不可用优先（连都连不上），其次「通着但上一句合成失败」，都没有才是就绪。
-    const status = props.available ? props.lastError : props.reason;
+    const status = publicText(props.available ? props.lastError : props.reason);
     const action = actionStatusOf(props.message, props.processMessage);
     // 两个按钮互斥，且都看「服务地址此刻通不通」：通了只该停，不通只该启；
     // 刚发过启动时按住「启动」——服务要几十秒才起来，连点会起出两份抢同一个端口。
@@ -136,119 +144,136 @@ export function makeVoiceProviderCard(rt: SettingsRuntime): FunctionComponent<Vo
       const current = props.values[item.key] ?? '';
       return options.includes(current) ? current : (options[0] ?? '');
     };
-    return h('div', {
-      className: 'dsh-pet-cfg__card',
-      children: [
-        cardHead(props.name, t('voiceProviderHint')),
-        // 出问题时把原因摆在最上面：先让人知道「服务没起/目录没配/念不出来」，再去改下面的路径。
-        status
-          ? h('div', { className: 'dsh-pet-cfg__msg is-err', children: [status] })
-          : h('div', { className: 'dsh-pet-cfg__msg', children: [t('voiceProviderReady')] }),
-        // 扫描诊断：清单是怎么来的、哪些目录不存在、哪些音色缺文件。放在状态下面一行，
-        // 因为它回答的是「为什么只有这些音色」，而不是「现在能不能用」。
-        props.notes.length > 0
-          ? h('ul', {
-              className: 'dsh-pet-cfg__notes',
-              children: props.notes.map((note, index) => h('li', { key: `${index}`, children: [note] })),
-            })
-          : null,
-        h('div', {
-          className: 'dsh-pet-cfg__grid2',
-          children: props.fields.map((item) =>
-            field(
-              item.label + (item.required ? ' *' : ''),
-              // 密钥字段多一个「清除」：值不回传，所以「清空」不能靠删掉输入框里的字来猜。
-              item.kind === 'password'
-                ? h('div', {
-                    className: 'dsh-pet-cfg__actions',
-                    children: [
-                      h('input', {
-                        type: 'password',
-                        className: INPUT_CLASS,
-                        value: props.values[item.key] ?? '',
-                        placeholder: placeholderOf(item),
-                        disabled: props.busy,
-                        onChange: (event: { target: { value: string } }) =>
-                          props.onChange(item.key, event.target.value),
-                      }),
-                      ...(props.secrets[item.key] === true
-                        ? [
-                            h('button', {
-                              type: 'button',
-                              className: 'dsh-pet-cfg__btn',
-                              disabled: props.busy,
-                              onClick: () => props.onClearSecret(item.key),
-                              children: [t('voiceProviderSecretClear')],
-                            }),
-                          ]
-                        : []),
-                    ],
-                  })
-                : item.kind === 'select' && (item.options?.length ?? 0) > 0
-                  ? h('select', {
-                      className: INPUT_CLASS,
-                      value: selectedOf(item),
-                      disabled: props.busy,
-                      onChange: (event: { target: { value: string } }) => props.onChange(item.key, event.target.value),
-                      children: (item.options ?? []).map((option) =>
-                        h('option', { key: option, value: option, children: [option] }),
-                      ),
-                    })
-                  : h('input', {
-                      type: 'text',
+    const body = [
+      // 出问题时把原因摆在最上面：先让人知道「服务没起/目录没配/念不出来」，再去改下面的路径。
+      status
+        ? h('div', { key: 'status', className: 'dsh-pet-cfg__msg is-err', children: [status] })
+        : h('div', { key: 'status', className: 'dsh-pet-cfg__msg', children: [t('voiceProviderReady')] }),
+      // 扫描诊断：清单是怎么来的、哪些目录不存在、哪些音色缺文件。放在状态下面一行，
+      // 因为它回答的是「为什么只有这些音色」，而不是「现在能不能用」。
+      props.notes.length > 0
+        ? h('ul', {
+            key: 'notes',
+            className: 'dsh-pet-cfg__notes',
+            children: props.notes.map((note, index) => h('li', { key: `${index}`, children: [publicText(note)] })),
+          })
+        : null,
+      h('div', {
+        key: 'fields',
+        className: 'dsh-pet-cfg__grid2',
+        children: props.fields.map((item) =>
+          field(
+            item.label + (item.required ? ' *' : ''),
+            // 密钥字段多一个「清除」：值不回传，所以「清空」不能靠删掉输入框里的字来猜。
+            item.kind === 'password'
+              ? h('div', {
+                  className: 'dsh-pet-cfg__actions',
+                  children: [
+                    h('input', {
+                      type: 'password',
                       className: INPUT_CLASS,
                       value: props.values[item.key] ?? '',
-                      placeholder: item.placeholder ?? '',
+                      placeholder: placeholderOf(item),
                       disabled: props.busy,
                       onChange: (event: { target: { value: string } }) => props.onChange(item.key, event.target.value),
                     }),
-              item.description,
-            ),
+                    ...(props.secrets[item.key] === true
+                      ? [
+                          h('button', {
+                            type: 'button',
+                            className: 'dsh-pet-cfg__btn',
+                            disabled: props.busy,
+                            onClick: () => props.onClearSecret(item.key),
+                            children: [t('voiceProviderSecretClear')],
+                          }),
+                        ]
+                      : []),
+                  ],
+                })
+              : item.kind === 'select' && (item.options?.length ?? 0) > 0
+                ? h('select', {
+                    className: INPUT_CLASS,
+                    value: selectedOf(item),
+                    disabled: props.busy,
+                    onChange: (event: { target: { value: string } }) => props.onChange(item.key, event.target.value),
+                    children: (item.options ?? []).map((option) =>
+                      h('option', { key: option, value: option, children: [option] }),
+                    ),
+                  })
+                : h('input', {
+                    type: 'text',
+                    className: INPUT_CLASS,
+                    value: props.values[item.key] ?? '',
+                    placeholder: item.placeholder ?? '',
+                    disabled: props.busy,
+                    onChange: (event: { target: { value: string } }) => props.onChange(item.key, event.target.value),
+                  }),
+            item.description,
           ),
-        }),
-        // 实现自己的额外动作（GSV：导入音色）。放在字段网格之后：先看清目录与地址，再动手导。
-        props.beforeActions ?? null,
-        h('div', {
-          className: 'dsh-pet-cfg__actions',
-          children: [
-            h('button', {
-              type: 'button',
-              className: 'dsh-pet-cfg__btn is-primary',
-              disabled: props.busy,
-              onClick: props.onSave,
-              children: [t('voiceProviderSave')],
-            }),
-            // 启停：只跑用户填的脚本。启动要几十秒，所以点完只回一句「已发送」，可用性由探活翻牌。
-            // 云端这类没有本地进程的实现不显示这两个按钮（`showProcess` 由字段声明决定）。
-            ...(props.showProcess
-              ? [
-                  h('button', {
-                    type: 'button',
-                    className: 'dsh-pet-cfg__btn',
-                    disabled: startDisabled,
-                    onClick: props.onStart,
-                    children: [t('voiceProviderStart')],
-                  }),
-                  h('button', {
-                    type: 'button',
-                    className: 'dsh-pet-cfg__btn',
-                    disabled: stopDisabled,
-                    onClick: props.onStop,
-                    children: [t('voiceProviderStop')],
-                  }),
-                ]
-              : []),
-          ],
-        }),
-        // 动作结论单独一行：它说的是「上一次点击的结果」，与顶部「服务通不通」分开，也不该挤进按钮行。
-        action === null
-          ? null
-          : h('div', {
-              className: 'dsh-pet-cfg__msg' + (action.failed ? ' is-err' : ''),
-              role: 'status',
-              children: action.text,
-            }),
-      ],
+        ),
+      }),
+      // 实现自己的额外动作（GSV：导入音色）。放在字段网格之后：先看清目录与地址，再动手导。
+      props.beforeActions ?? null,
+      h('div', {
+        key: 'actions',
+        className: 'dsh-pet-cfg__actions',
+        children: [
+          h('button', {
+            type: 'button',
+            className: 'dsh-pet-cfg__btn is-primary',
+            disabled: props.busy,
+            onClick: props.onSave,
+            children: [t('voiceProviderSave')],
+          }),
+          // 启停：只跑用户填的脚本。启动要几十秒，所以点完只回一句「已发送」，可用性由探活翻牌。
+          // 云端这类没有本地进程的实现不显示这两个按钮（`showProcess` 由字段声明决定）。
+          ...(props.showProcess
+            ? [
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-pet-cfg__btn',
+                  disabled: startDisabled,
+                  onClick: props.onStart,
+                  children: [t('voiceProviderStart')],
+                }),
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-pet-cfg__btn',
+                  disabled: stopDisabled,
+                  onClick: props.onStop,
+                  children: [t('voiceProviderStop')],
+                }),
+              ]
+            : []),
+        ],
+      }),
+      // 动作结论单独一行：它说的是「上一次点击的结果」，与顶部「服务通不通」分开，也不该挤进按钮行。
+      action === null
+        ? null
+        : h('div', {
+            key: 'action',
+            className: 'dsh-pet-cfg__msg' + (action.failed ? ' is-err' : ''),
+            role: 'status',
+            children: action.text,
+          }),
+    ];
+
+    if (props.collapsible === true) {
+      return foldCard({
+        id: 'voice-provider-' + props.id,
+        title: props.name,
+        hint: t('voiceProviderHint'),
+        body,
+        open,
+        onToggle: () => setOpen(!open),
+        summary: status === '' ? t('voiceProviderReady') : status,
+        summaryFailed: status !== '',
+      });
+    }
+
+    return h('div', {
+      className: 'dsh-pet-cfg__card',
+      children: [cardHead(props.name, t('voiceProviderHint')), ...body],
     });
   };
 }

@@ -9,6 +9,7 @@
 import { installPack, installPackFrom, listPacks, removePack, type PackView } from './packs-api.ts';
 import { pickFile, pickFolder } from './layout-api.ts';
 import type { SettingsRuntime } from './runtime.ts';
+import { publicText } from './public-path.ts';
 
 /** 卡片要读的全部状态与动作。 */
 export interface PacksState {
@@ -65,8 +66,11 @@ export function usePacks(rt: SettingsRuntime): PacksState {
         .then((outcome) => {
           if (!alive.current) return;
           setFailed(!outcome.ok);
-          setMessage(outcome.ok ? okText : (outcome.message ?? ''));
-          if (outcome.ok) reload();
+          setMessage(outcome.ok ? okText : publicText(outcome.message ?? ''));
+          if (outcome.ok) {
+            reload();
+            window.dispatchEvent(new Event('dsh-pet:assets-changed'));
+          }
         })
         .finally(() => {
           if (alive.current) setBusyId('');
@@ -99,7 +103,7 @@ export function usePacks(rt: SettingsRuntime): PacksState {
         }
         if (picked.kind === 'unsupported' && alive.current) {
           setFailed(true);
-          setMessage(picked.message || rt.t('packsPickFailed'));
+          setMessage(publicText(picked.message || rt.t('packsPickFailed')));
         }
       });
     },

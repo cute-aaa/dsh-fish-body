@@ -196,6 +196,65 @@ describe('createMenuActions —— 配图碎碎念', () => {
     assert.equal(captured.urls.length, 1);
     assert.doesNotMatch(captured.urls[0] ?? '', /image=/, '没点名具体图就不该带 image 参数');
   });
+
+  test('业务失败：在气泡中显示宿主原因，不只写日志', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ ok: false, reason: 'generate-error', message: '当前没有可用模型' }), {
+        status: 200,
+      })) as typeof globalThis.fetch;
+    const { actions, calls } = harness({ say: (text) => calls.push('say:' + text) });
+    try {
+      actions.run({ label: '碎碎念', action: 'whisper' } as MenuLeaf);
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      globalThis.fetch = original;
+    }
+    assert.ok(
+      calls.some((call) => call.includes('say:碎碎念失败：当前没有可用模型')),
+      JSON.stringify(calls),
+    );
+    assert.ok(
+      calls.some((call) => call.startsWith('warn:')),
+      '日志仍应保留排障信息',
+    );
+  });
+
+  test('HTTP 非 2xx：气泡显示可操作失败，不静默', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => new Response('bad gateway', { status: 502 })) as typeof globalThis.fetch;
+    const { actions, calls } = harness({ say: (text) => calls.push('say:' + text) });
+    try {
+      actions.run({ label: '碎碎念', action: 'whisper' } as MenuLeaf);
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      globalThis.fetch = original;
+    }
+    assert.ok(
+      calls.some((call) => call === 'say:碎碎念失败：HTTP 502'),
+      JSON.stringify(calls),
+    );
+  });
+
+  test('断网异常：显示原因，且路径经过脱敏', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error("connect failed: open 'C:\\\\Users\\\\I\\\\secret\\\\whisper.json'");
+    }) as typeof globalThis.fetch;
+    const { actions, calls } = harness({ say: (text) => calls.push('say:' + text) });
+    try {
+      actions.run({ label: '碎碎念', action: 'whisper' } as MenuLeaf);
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      globalThis.fetch = original;
+    }
+    const visible = calls.find((call) => call.startsWith('say:')) ?? '';
+    assert.match(visible, /碎碎念失败/);
+    assert.doesNotMatch(visible, /C:\\\\Users|secret\\\\whisper\.json/);
+  });
 });
 
 describe('createMenuActions —— 睡觉闸门（渲染端拒绝）', () => {

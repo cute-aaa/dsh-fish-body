@@ -84,7 +84,10 @@ const settle = async (): Promise<void> => {
 describe('FolderButton —— 打开目录的唯一实现', () => {
   test('成功：只发一次不带 create 的请求，不留下提示', async () => {
     await withFetch(
-      () => ({ ok: true, body: { ok: true, path: 'D:/u/fish-body/skin', created: false } }),
+      () => ({
+        ok: true,
+        body: { ok: true, path: 'D:/u/fish-body/skin', displayPath: '$DSH_HOME/fish-body/skin', created: false },
+      }),
       async (urls) => {
         const card = mount();
         const tree = card.render({ which: 'skin-root' });
@@ -99,7 +102,15 @@ describe('FolderButton —— 打开目录的唯一实现', () => {
 
   test('目录不存在：就地询问，确认后才带 create 再发一次', async () => {
     await withFetch(
-      () => ({ ok: false, body: { ok: false, reason: 'not-found', path: 'D:/u/fish-body/skin' } }),
+      () => ({
+        ok: false,
+        body: {
+          ok: false,
+          reason: 'not-found',
+          path: 'D:/u/fish-body/skin',
+          displayPath: '$DSH_HOME/fish-body/skin',
+        },
+      }),
       async (urls) => {
         const card = mount();
         const opened = card.render({ which: 'skin-root' });
@@ -112,7 +123,8 @@ describe('FolderButton —— 打开目录的唯一实现', () => {
         const asked = card.render({ which: 'skin-root' });
         const texts = flatten(asked).map((node) => String(node.props.children ?? ''));
         assert.ok(texts.includes('sfxFolderMissing'), '要给一句「目录还没建」');
-        assert.ok(texts.includes('D:/u/fish-body/skin'), '要把宿主算出的路径摆出来');
+        assert.ok(texts.includes('$DSH_HOME/fish-body/skin'), '要把宿主算出的别名路径摆出来');
+        assert.equal(texts.includes('D:/u/fish-body/skin'), false, '不能展示真实盘符路径');
         const askButtons = buttonsOf(asked);
         assert.deepEqual(
           askButtons.map((node) => node.props.children),
@@ -130,7 +142,10 @@ describe('FolderButton —— 打开目录的唯一实现', () => {
 
   test('视觉：默认是行内小按钮，`variant: text` 是纯文字按钮，文案可覆盖', async () => {
     await withFetch(
-      () => ({ ok: true, body: { ok: true, path: 'D:/u/fish-body/skin', created: false } }),
+      () => ({
+        ok: true,
+        body: { ok: true, path: 'D:/u/fish-body/skin', displayPath: '$DSH_HOME/fish-body/skin', created: false },
+      }),
       async () => {
         const card = mount();
         const plain = buttonsOf(card.render({ which: 'skin-root' }))[0];
@@ -146,7 +161,10 @@ describe('FolderButton —— 打开目录的唯一实现', () => {
 
   test('禁用态透传给按钮（浏览器因此不会再派发点击）', async () => {
     await withFetch(
-      () => ({ ok: true, body: { ok: true, path: 'D:/u/fish-body/skin', created: false } }),
+      () => ({
+        ok: true,
+        body: { ok: true, path: 'D:/u/fish-body/skin', displayPath: '$DSH_HOME/fish-body/skin', created: false },
+      }),
       async (urls) => {
         const card = mount();
         const disabled = buttonsOf(card.render({ which: 'skin-root', disabled: true }))[0];

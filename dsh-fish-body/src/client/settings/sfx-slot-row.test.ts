@@ -112,17 +112,17 @@ describe('SfxSlotMeta —— 槽位明细', () => {
     assert.equal(buttons[0].props.which, 'sound');
   });
 
-  test('命中文件：显示绝对路径与命名规则', () => {
+  test('命中文件：显示稳定别名路径与命名规则', () => {
     const nodes = flatten(
       Meta({
         busy: false,
-        sfx: settingsOf([slot({ slot: 'click', path: 'D:/u/skin/sound/click.wav', which: 'sound' })]),
+        sfx: settingsOf([slot({ slot: 'click', path: '$DATA_ROOT/sound/click.wav', which: 'sound' })]),
       }),
     );
     const path = nodes.find(
-      (node) => node.props?.className === 'dsh-pet-cfg__mono' && node.props.children === 'D:/u/skin/sound/click.wav',
+      (node) => node.props?.className === 'dsh-pet-cfg__mono' && node.props.children === '$DATA_ROOT/sound/click.wav',
     );
-    assert.ok(path, '明细里要给出实际命中的路径');
+    assert.ok(path, '明细里要给出命中文件的稳定别名');
     const pattern = nodes.find(
       (node) => node.props?.className === 'dsh-pet-cfg__mono' && String(node.props.children).includes('sfxSlotPattern'),
     );
@@ -136,7 +136,7 @@ describe('SfxSlotMeta —— 槽位明细', () => {
         sfx: settingsOf([
           slot({
             slot: 'click',
-            suggestion: { absolute: 'D:/u/s/c1-click.wav', relative: 'skin/c1/c1-click.wav', which: 'sound' },
+            suggestion: { absolute: '/u/s/c1-click.wav', relative: 'skin/c1/c1-click.wav', which: 'sound' },
           }),
         ]),
       }),

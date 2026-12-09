@@ -441,6 +441,14 @@ describe('cloudRequiredKeys / 字段声明', () => {
       [...CLOUD_PRESETS.map((preset) => (preset === 'none' ? CLOUD_PRESET_NONE_LABEL : preset))].sort(),
     );
   });
+
+  test('音色字段把当前预设的生效值声明为 defaultValue', () => {
+    const voiceDefaultOf = (conf: Record<string, unknown>): string | undefined =>
+      cloudFieldsFor(cloudOf(conf)).find((field) => field.key === 'voice')?.defaultValue;
+    assert.equal(voiceDefaultOf({}), 'stella');
+    assert.equal(voiceDefaultOf({ preset: 'deepseek', voice: 'tide' }), 'tide');
+    assert.equal(voiceDefaultOf({ preset: 'openai-speech', voice: 'alloy' }), 'alloy');
+  });
 });
 
 describe('云端密钥引用 —— 只按最终生效预设判', () => {

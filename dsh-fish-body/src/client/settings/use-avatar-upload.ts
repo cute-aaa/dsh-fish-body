@@ -10,6 +10,7 @@ import type { Pet } from '../../shared/types.ts';
 import type { Feedback } from './feedback.ts';
 import { uploadPetAvatar } from './avatar-upload.ts';
 import type { SettingsRuntime } from './runtime.ts';
+import { publicText } from './public-path.ts';
 
 /** 头像上传的状态与入口。 */
 export interface AvatarUploadState {
@@ -57,14 +58,14 @@ export function useAvatarUpload(
       try {
         const result = await uploadPetAvatar(assetRoot, file);
         if (!result.ok) {
-          report({ kind: 'err', text: result.message });
+          report({ kind: 'err', text: publicText(result.message) });
           return;
         }
         // 换版本号让预览立刻重取，否则浏览器还拿缓存里的旧图。
         setVersion(Date.now());
         report({ kind: 'ok', text: t('avatarUploaded') });
       } catch (error) {
-        report({ kind: 'err', text: error instanceof Error ? error.message : String(error) });
+        report({ kind: 'err', text: publicText(error instanceof Error ? error.message : String(error)) });
       } finally {
         setBusy(false);
       }

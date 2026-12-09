@@ -19,8 +19,10 @@ export interface VoicesBody {
 
 /** 一个实现的接入配置：普通值 + 密钥的在场情况。 */
 export interface ProviderConfigBody {
-  /** 普通配置项（键 = `fields[].key`，不含密钥字段）。 */
+  /** 普通配置项的展示值（路径字段已别名化或省略机器前缀）。 */
   readonly values: Record<string, string>;
+  /** 与 `values` 同键的真实持久化值；只用于原样回写未编辑的路径。 */
+  readonly rawValues: Record<string, string>;
   /** 密钥字段配没配（键 = 密钥字段的 key）。 */
   readonly secrets: Record<string, boolean>;
 }
@@ -103,10 +105,16 @@ export async function fetchProviderConfig(providerId: string): Promise<ProviderC
   try {
     const response = await fetch(ROUTE_PATH + '/voice/provider-config?provider=' + encodeURIComponent(providerId));
     if (!response.ok) return null;
-    const body = (await response.json()) as { values?: unknown; secrets?: unknown } | null;
+    const body = (await response.json()) as { values?: unknown; rawValues?: unknown; secrets?: unknown } | null;
     if (body === null) return null;
     const values = readStringRecord(body.values);
-    return values === null ? null : { values, secrets: readBooleanRecord(body.secrets) };
+    if (values === null) return null;
+    return {
+      values,
+      // 旧宿主没有 rawValues：它回的 values 本来就是可回写的真实值。
+      rawValues: readStringRecord(body.rawValues) ?? values,
+      secrets: readBooleanRecord(body.secrets),
+    };
   } catch {
     return null;
   }

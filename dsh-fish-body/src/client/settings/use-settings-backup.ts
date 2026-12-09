@@ -14,6 +14,7 @@ import type { MergedConfig } from './config/index.ts';
 import type { DialogState } from './dialog.ts';
 import type { Feedback } from './feedback.ts';
 import type { SettingsRuntime } from './runtime.ts';
+import { publicText } from './public-path.ts';
 
 /** 设置备份的状态与动作。 */
 export interface SettingsBackupState {
@@ -82,7 +83,7 @@ export function useSettingsBackup(
     void restoreBackup(pending).then((result) => {
       setBusy(false);
       if (!result.ok) {
-        report({ kind: 'err', text: t('restoreFailed').replace('{message}', result.message) });
+        report({ kind: 'err', text: publicText(t('restoreFailed').replace('{message}', result.message)) });
         return;
       }
       // 回填失败（宿主回了半份成品）不该变成未捕获的 promise 异常：就地报错，页面继续可用。
@@ -92,7 +93,9 @@ export function useSettingsBackup(
       } catch (error) {
         report({
           kind: 'err',
-          text: t('restoreFailed').replace('{message}', error instanceof Error ? error.message : String(error)),
+          text: publicText(
+            t('restoreFailed').replace('{message}', error instanceof Error ? error.message : String(error)),
+          ),
         });
       }
     });

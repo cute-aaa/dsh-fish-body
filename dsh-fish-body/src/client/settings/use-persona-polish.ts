@@ -9,6 +9,7 @@
 import { ROUTE_PATH } from '../../shared/constants.ts';
 import type { Feedback } from './feedback.ts';
 import type { SettingsRuntime } from './runtime.ts';
+import { publicText } from './public-path.ts';
 
 /** {@link usePersonaPolish} 的依赖。 */
 export interface PersonaPolishDeps {
@@ -67,7 +68,7 @@ export function usePersonaPolish(
         body = null;
       }
       if (body === null || body.ok !== true) {
-        report({ kind: 'err', text: String(body?.message ?? t('personaPolishFailed')) });
+        report({ kind: 'err', text: publicText(String(body?.message ?? t('personaPolishFailed'))) });
         return;
       }
       const next = typeof body.text === 'string' ? body.text : '';

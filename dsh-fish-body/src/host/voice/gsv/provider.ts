@@ -42,6 +42,10 @@ const SPEED_MAX = 2;
 /** 造 provider 需要的依赖（`settings` 现读现用，配置改了下一句就生效）。 */
 export interface GsvProviderOptions {
   readonly settings: () => GsvSettings;
+  /** 设置页展示的默认音色包目录（通常是 `$DSH_HOME/fish-body/voices`）。 */
+  readonly defaultVoicesDir?: string;
+  /** 面向设置页的诊断路径别名器；真实盘符只在宿主内部使用。 */
+  readonly displayPath?: (path: string) => string;
   readonly log?: { info?(message: string): void; warn?(message: string): void };
   /** HTTP 替身（测试注入）；缺省走真实 fetch。 */
   readonly http?: GsvHttp;
@@ -163,7 +167,11 @@ export function createGsvProvider(options: GsvProviderOptions): GsvProvider {
 
   /** 设置页要看的诊断：扫描诊断 + 本轮的回落说明。 */
   function notes(): readonly string[] {
-    const list = [...currentLibrary().notes];
+    const voicesDir = options.settings().voicesDir;
+    const shownVoicesDir = voicesDir === '' ? '' : (options.displayPath?.(voicesDir) ?? voicesDir);
+    const list = currentLibrary().notes.map((note) =>
+      voicesDir === '' ? note : note.split(voicesDir).join(shownVoicesDir),
+    );
     if (fallbackNote) list.push(fallbackNote);
     return list;
   }
@@ -261,6 +269,7 @@ export function createGsvProvider(options: GsvProviderOptions): GsvProvider {
       kind: 'text',
       required: true,
       placeholder: 'http://127.0.0.1:9880',
+      defaultValue: 'http://127.0.0.1:9880',
       description: 'api_v2 的根地址；原生 GPT-SoVITS 的 api_v2.py 默认监听 9880。',
     },
     // 音色不在 fields 里：它是「运行时选谁」，走右键/设置页的音色下拉（/voice/provider-voice），
@@ -269,7 +278,9 @@ export function createGsvProvider(options: GsvProviderOptions): GsvProvider {
       key: 'voicesDir',
       label: '音色包目录',
       kind: 'text',
-      placeholder: 'D:/AI/GSV-voices',
+      placeholder: options.defaultVoicesDir ?? '$DSH_HOME/fish-body/voices',
+      ...(options.defaultVoicesDir === undefined ? {} : { defaultValue: options.defaultVoicesDir }),
+      isPath: true,
       description: [
         '每个子目录 = 一个音色（导入时自动生成），清单与音色来源都以这里为准。',
         '<id>/',
@@ -279,22 +290,37 @@ export function createGsvProvider(options: GsvProviderOptions): GsvProvider {
         '  *.pth          SoVITS 权重（同上）',
       ].join('\n'),
     },
-    { key: 'textLang', label: '合成语种', kind: 'text', placeholder: 'zh', description: 'api_v2 的 text_lang，必填。' },
+    {
+      key: 'textLang',
+      label: '合成语种',
+      kind: 'text',
+      placeholder: 'zh',
+      defaultValue: 'zh',
+      description: 'api_v2 的 text_lang，必填。',
+    },
     {
       key: 'promptLang',
       label: '参考文本语种',
       kind: 'text',
       placeholder: 'zh',
+      defaultValue: 'zh',
       description: 'api_v2 的 prompt_lang，必填（全局生效，音色包里不再逐音色覆盖）。',
     },
     // 启停脚本：只由设置页的「启动 / 停止」按钮触发，插件不会自动跑它们（GPU 加载几十秒，
     // 拖慢 profile 启动；失败还得退避重试，那是另一套机制）。空着就是没有这个能力。
-    { key: 'startScript', label: '启动脚本', kind: 'text', placeholder: 'D:/AI/GSV/start-gsv.bat' },
+    {
+      key: 'startScript',
+      label: '启动脚本',
+      kind: 'text',
+      placeholder: '支持 .bat / .cmd / .ps1 / 可执行文件',
+      isPath: true,
+    },
     {
       key: 'stopScript',
       label: '停止脚本（可选）',
       kind: 'text',
       placeholder: '留空则用 api_v2 的 /control?command=exit',
+      isPath: true,
     },
   ];
 

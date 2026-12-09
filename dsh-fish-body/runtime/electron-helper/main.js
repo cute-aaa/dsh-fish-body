@@ -49,6 +49,7 @@ const { buildDeskGeometry } = require('./desktop-geometry.js');
 const { runSmokeCheck } = require('./main/smoke.js');
 const { createDpi } = require('./main/dpi.js');
 const { createBridge } = require('./main/bridge.js');
+const { createOpenSystemPath } = require('./main/open-system-path.js');
 // 系统选择框：宿主经 bridge 的 `POST /pick` 调它（`dialog.showOpenDialog` 只有主进程能调）
 const { createPickDialog } = require('./main/dialog.js');
 const { createTray } = require('./main/tray.js');
@@ -191,6 +192,8 @@ const dpi = createDpi({
 
 /** bridge 模式：DSH_PET_BRIDGE=1（宿主注入）。开启时注册 dsh-pet-bridge scheme + 管道转发 */
 const BRIDGE = process.env.DSH_PET_BRIDGE === '1';
+/** `/open-path` 的宿主进程随机密钥；应用模式复用 APP_TOKEN，普通 Helper 由宿主每次拉起时注入。 */
+const OPEN_PATH_TOKEN = process.env.DSH_PET_OPEN_TOKEN || APP_TOKEN || '';
 
 /** 菜单首项的去向（宿主按自身形态注入）：
  *  'desktop'    = DSH 桌面应用 → 唤起应用主窗口；
@@ -243,6 +246,9 @@ const bridge = createBridge({
   token: APP_TOKEN,
   // 宿主点「选择…」时由这条通道弹系统对话框（没有它 /pick 回 501，宿主回落 PowerShell）
   pick: createPickDialog({ dialog, BrowserWindow }),
+  // 设置页「打开文件夹」：Windows 直接拉起 Explorer，其余平台走 Electron ShellExecute。
+  openPath: createOpenSystemPath({ platform: process.platform, shellOpenPath: (target) => shell.openPath(target) }),
+  openToken: OPEN_PATH_TOKEN,
 });
 
 /** 窗口能力：建窗、整窗穿透镜像、宠物状态广播、两条实时泵。 */

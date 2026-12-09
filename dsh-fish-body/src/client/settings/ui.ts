@@ -134,6 +134,10 @@ export interface FoldCardOptions {
   /** 当前是否展开；开合状态由调用方用 `useState` 持有，钩子顺序才稳定。 */
   readonly open: boolean;
   readonly onToggle: () => void;
+  /** 收起时常驻在标题行右侧的一句话结论。 */
+  readonly summary?: string;
+  /** 摘要是否为失败状态。 */
+  readonly summaryFailed?: boolean;
   /** 改动路径前缀（可给一组）：该前缀下有未保存改动就在标题后画点。 */
   readonly scope?: DirtyScope;
   /** 折叠加在分区最外层时的样式修饰（如 `is-stack` 让正文自身成列）。 */
@@ -275,9 +279,15 @@ export function makeUiKit(rt: Pick<SettingsRuntime, 'h' | 't'>, dirty: DirtyQuer
       h('div', {
         className: 'dsh-pet-cfg__cardHead',
         children: [
-          h('span', { key: 't', className: 'dsh-pet-cfg__cardTitle', children: title }),
-          hint ? q(hint) : null,
-          dot(scope),
+          h('span', {
+            key: 'heading',
+            className: 'dsh-pet-cfg__cardHeading',
+            children: [
+              h('span', { key: 't', className: 'dsh-pet-cfg__cardTitle', children: title }),
+              hint ? q(hint) : null,
+              dot(scope),
+            ],
+          }),
           actions === undefined || actions === null
             ? null
             : h('div', { key: 'a', className: 'dsh-pet-cfg__cardActions', children: actions }),
@@ -334,14 +344,27 @@ export function makeUiKit(rt: Pick<SettingsRuntime, 'h' | 't'>, dirty: DirtyQuer
             'aria-controls': options.id,
             onClick: options.onToggle,
             children: [
-              h('span', { key: 't', className: 'dsh-pet-cfg__cardTitle', children: options.title }),
-              dot(options.scope),
               h('span', {
-                key: 'q',
-                className: 'dsh-pet-cfg__qWrap',
-                onClick: (e: ReactNS.MouseEvent<HTMLSpanElement>) => e.stopPropagation(),
-                children: q(options.hint),
+                key: 'heading',
+                className: 'dsh-pet-cfg__cardHeading',
+                children: [
+                  h('span', { key: 't', className: 'dsh-pet-cfg__cardTitle', children: options.title }),
+                  dot(options.scope),
+                  h('span', {
+                    key: 'q',
+                    className: 'dsh-pet-cfg__qWrap',
+                    onClick: (e: ReactNS.MouseEvent<HTMLSpanElement>) => e.stopPropagation(),
+                    children: q(options.hint),
+                  }),
+                ],
               }),
+              options.summary === undefined
+                ? null
+                : h('span', {
+                    key: 'summary',
+                    className: 'dsh-pet-cfg__foldSummary' + (options.summaryFailed === true ? ' is-err' : ''),
+                    children: options.summary,
+                  }),
               // 箭头：展开时转 180°，与下拉的展开指示一致。
               h('i', {
                 key: 'c',

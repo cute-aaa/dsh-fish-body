@@ -7,7 +7,8 @@
  */
 import { registerPose } from '../../pose.ts';
 import { registerProgress } from '../../progress.ts';
-import { playPetAnimSfx, stopPetAnimSfx } from '../sfx.ts';
+import { refreshPetAnimSfx } from '../sfx.ts';
+import { publicText } from '../../settings/public-path.ts';
 import { boxToRatio, centerToBox, clampReachableBox, derivePetMetrics } from '../motion/geometry.ts';
 import { createRenderer } from '../render/registry.ts';
 import { renderSizeOf, resolvePetSizePx } from '../../../shared/pet-size.ts';
@@ -23,7 +24,7 @@ import type * as ReactNS from 'react';
 export interface CardAnimationRuntime {
   /** 副作用。 */
   useEffect: (effect: ReactNS.EffectCallback, deps?: ReactNS.DependencyList) => void;
-  /** 引用；渲染实例只造一次。 */
+  /** 引用；同一渲染身份与重试代次只造一次实例。 */
   useRef: <T>(initial: T) => ReactNS.MutableRefObject<T>;
 }
 
@@ -51,6 +52,21 @@ export interface CardAnimationInput {
   petId: string;
   /** 画面量出内容顶后回写气泡锚点；null = 本后端没量到，卡片退回 webm 口径。 */
   onBubbleAnchor: (y: number | null) => void;
+  /** 挂载成功清空；失败时把可读原因交给卡片显示，不能只留透明舞台。 */
+  onMountError: (message: string | null) => void;
+  /** 用户点“重试”时递增；参与 effect 依赖以重新挂载同一后端。 */
+  mountAttempt: number;
+}
+
+/**
+ * 渲染实例身份：同一后端换皮肤也必须重挂，因此 model 参与 key。
+ *
+ * @param renderer - 渲染方式。
+ * @param model - 当前皮肤 id 或 live2d 模型路径。
+ * @returns 可比较的稳定字符串。
+ */
+export function rendererIdentityKey(renderer: string | undefined, model: string | undefined): string {
+  return (renderer ?? 'webm') + '\0' + (model ?? '');
 }
 
 /**
@@ -66,13 +82,16 @@ export function createCardAnimation(rt: CardAnimationRuntime) {
     const { card, cfgRef, live, pendingSquash, petId, workStatusRef } = input;
 
     const rendererKind = cfgRef.current.renderer ?? 'webm';
-    // 渲染实例同步建（ref 只造一次）：kind 变化时重建——与旧 OwnAnimation 同期语义一致，
-    // 让装配根在渲染期就能读 isFrozen/setFrozen，而不是等到挂载 effect 之后。
-    const rendererRef = useRef<Renderer | null>(null);
-    if (rendererRef.current === null || rendererRef.current.kind !== rendererKind) {
-      rendererRef.current = createRenderer(rendererKind) ?? createRenderer('webm') ?? null;
+    const rendererKey = rendererIdentityKey(rendererKind, cfgRef.current.model);
+    // 重试也是一次新的挂载：Renderer 在清理时 destroyed=true 后不能复用。
+    const rendererInstanceKey = rendererKey + '\0' + input.mountAttempt;
+    // 渲染实例同步建：同一 renderer 下换 model 也要换舞台，否则皮肤 A/B 共用旧画布。
+    const rendererRef = useRef<{ key: string; renderer: Renderer } | null>(null);
+    if (rendererRef.current === null || rendererRef.current.key !== rendererInstanceKey) {
+      const renderer = createRenderer(rendererKind) ?? createRenderer('webm') ?? null;
+      rendererRef.current = renderer === null ? null : { key: rendererInstanceKey, renderer };
     }
-    const renderer = rendererRef.current;
+    const renderer = rendererRef.current?.renderer ?? null;
     if (renderer === null) throw new Error('fish-body: 渲染后端未注册（缺 webm）');
     // 挂载瞬间的锁冻结：渲染器只读一次，这里锁住「第一次渲染时」的值，之后锁变化走 setFrozen。
     const initiallyFrozenRef = useRef(input.lock?.locked === true && input.lock.expiresAt > Date.now());
@@ -81,12 +100,15 @@ export function createCardAnimation(rt: CardAnimationRuntime) {
     live.current.ownAnim = renderer;
     live.current.frontVideo = () => renderer.frontElement() as HTMLVideoElement | null;
 
-    // 按 renderer 即时重建：kind 变化 → 销毁旧实例、造新实例、重新挂载（stage 即时重建）。
+    // 按 renderer+model 即时重建：换后端或换皮肤 → 销毁旧实例、造新实例、重新挂载。
     useEffect(() => {
       const stageEl = input.stage();
       if (stageEl === null) return;
+      // 快速切换时旧挂载的迟到 reject 不能覆盖新后端的错误态。
+      let alive = true;
       // 换后端先清掉上一个后端的锚点：webm 没量内容顶，留着旧值气泡会飘在半空。
       input.onBubbleAnchor(null);
+      input.onMountError(null);
       // 槽对象身份稳定（useRef 一次）：捕获一份给清理用，避免读 .current。
       const slots = live.current;
       // 挂载前重新填槽：kind 切换时旧实例的清理会先把它置 null，这里恢复成本次实例。
@@ -123,16 +145,26 @@ export function createCardAnimation(rt: CardAnimationRuntime) {
         }),
       );
       // 播完判定回调在渲染器挂载完成后接上；回调晚于 flow 创建，经迟绑槽读最新 flow。
-      void mounted.then(() => {
-        renderer.setEndedHandler((cue) => slots.flow?.applyEndedCue(cue));
-      });
+      void mounted.then(
+        () => {
+          if (!alive) return;
+          input.onMountError(null);
+          renderer.setEndedHandler((cue) => slots.flow?.applyEndedCue(cue));
+        },
+        (error: unknown) => {
+          if (!alive) return;
+          const reason = publicText(error instanceof Error ? error.message : String(error));
+          input.onMountError(`渲染失败：${reason || '素材或运行时不可用'}`);
+        },
+      );
       return () => {
+        alive = false;
         renderer.destroy();
         slots.ownAnim = null;
         slots.frontVideo = () => null;
       };
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- 变化原因只有 renderer kind；回调与 stage 都经 ref/getter 现读
-    }, [rendererKind]);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 变化原因只有 rendererKey；回调与 stage 都经 ref/getter 现读
+    }, [rendererKey, input.mountAttempt]);
 
     const { anim, cuePlayback, once, seq } = card.state;
 
@@ -143,12 +175,10 @@ export function createCardAnimation(rt: CardAnimationRuntime) {
       } else {
         renderer.setIdle(anim);
       }
-      // 动作音与动画名绑定：换源就换音，同一段重播（seq 递增）也重排时间线。
-      playPetAnimSfx(cfgRef.current, anim, live.current.ownAnim?.sfxLayer?.() ?? null);
-      // 换源/卸载先撤掉本段排下的点：旧动画的动作音不该飘到下一段头上。
-      return stopPetAnimSfx;
-      // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖由 anim/once/seq/cuePlayback/rendererKind 的换源身份决定
-    }, [anim, once, seq, cuePlayback, rendererKind]);
+      // 换源就换音；refresh 内部先停旧时间线，并等待新 renderer/model 音效索引。
+      return refreshPetAnimSfx(cfgRef.current, anim, live.current.ownAnim?.sfxLayer?.() ?? null);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖由 anim/once/seq/cuePlayback/rendererKey 的换源身份决定
+    }, [anim, once, seq, cuePlayback, rendererInstanceKey]);
 
     useEffect(() => {
       // 槽对象身份稳定（useRef 一次），字段每渲染就地更新；捕获一份给清理用，避免读 .current。

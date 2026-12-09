@@ -325,21 +325,31 @@ const EVENT_LABELS: Record<string, string> = {
 /** 把动画名包成叶子。 */
 export const leaf = (anim: string): MenuLeaf => ({ label: anim, anim, keepOpen: true });
 
-/** 由成品 animations 配置推导菜单树：一级「动作」→ 二级分类 → 三级动画名；空池与空分类自动省略。 */
-export function buildMenuTree(animations: Animations): MenuNode[] {
+/**
+ * 由成品 animations 配置推导菜单树：一级「动作」→ 二级分类 → 三级动画名；空池与空分类自动省略。
+ *
+ * @param animations - 成品动画配置。
+ * @param available - 实际拥有素材的动画名；缺省表示探测尚未成功，保留配置菜单。
+ */
+export function buildMenuTree(animations: Animations, available?: readonly string[]): MenuNode[] {
+  const usable = available === undefined ? undefined : new Set(available);
+  const visible = (pool: readonly string[]): string[] =>
+    usable === undefined ? [...pool] : pool.filter((name) => usable.has(name));
   const groups: MenuNode[] = [];
   const pools: Array<[string, string[]]> = [
-    ['待机', animations.idle],
-    ['转向', animations.turn],
-    ['拖拽', animations.drag],
-    ['点击回应', animations.clicks],
-    ['移动', animations.moves.actions.map((m) => m.name)],
+    ['待机', visible(animations.idle)],
+    ['转向', visible(animations.turn)],
+    ['拖拽', visible(animations.drag)],
+    ['点击回应', visible(animations.clicks)],
+    ['移动', visible(animations.moves.actions.map((m) => m.name))],
   ];
   for (const [label, pool] of pools) {
     if (pool.length) groups.push({ label, children: pool.map(leaf) });
   }
   // 随机动作分类：noMirror 分类照样可点播，播放端朝右时强制朝左（见 isNoMirrorAnimation）
-  const cats = (animations.categories ?? []).filter((c) => c.actions.length > 0);
+  const cats = (animations.categories ?? [])
+    .map((category) => ({ ...category, actions: visible(category.actions) }))
+    .filter((category) => category.actions.length > 0);
   for (const c of cats) {
     groups.push({ label: c.id, children: c.actions.map(leaf) });
   }
@@ -352,7 +362,8 @@ export function buildMenuTree(animations: Animations): MenuNode[] {
       if (typeof slot === 'string') names.push(slot);
       else names.push(...slot);
     }
-    if (names.length) groups.push({ label: EVENT_LABELS[key] ?? key, children: names.map(leaf) });
+    const shown = visible(names);
+    if (shown.length) groups.push({ label: EVENT_LABELS[key] ?? key, children: shown.map(leaf) });
   }
   if (!groups.length) return [];
   return [{ label: '动作', children: groups }];

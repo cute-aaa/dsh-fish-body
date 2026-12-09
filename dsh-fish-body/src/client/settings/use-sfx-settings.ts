@@ -48,7 +48,7 @@ export interface SfxSlotView {
   readonly enabled: boolean;
   /** 这一槽有没有匹配到文件（决定「能不能试听」）。 */
   readonly matched: boolean;
-  /** 实际命中的绝对路径（宿主回查；缺省 = 没算出来，只展示文件名）。 */
+  /** 实际命中路径的稳定别名（缺省 = 没算出来，只展示文件名）。 */
   readonly path?: string;
   /** 未命中池时「建议放这里」的位置（设置页的第二行就是它）。 */
   readonly suggestion?: SfxSuggestion;
@@ -68,7 +68,7 @@ export interface SfxHookView {
   readonly declared: boolean;
   /** 是否是内置 hook 点（两端自己在固定时机触发，不需要外部调用）。 */
   readonly builtin: boolean;
-  /** 实际命中的绝对路径（宿主回查）。 */
+  /** 实际命中路径的稳定别名。 */
   readonly path?: string;
   /** 「打开文件夹」该打开哪一类目录。 */
   readonly which: FolderTarget;
@@ -242,7 +242,7 @@ export function useSfxSettings(rt: Pick<SettingsRuntime, 'useState' | 'useCallba
   const renderer = rendererOf(currentPet());
   const slots: SfxSlotView[] = SFX_EVENT_SLOTS.map((slot) => {
     const view = preview.slot(slot);
-    const path = index?.paths?.[slot];
+    const path = index?.displayPaths?.[slot];
     const suggestion = index?.suggestions?.[slot];
     const origin = view?.origin ?? 'none';
     return {
@@ -266,7 +266,7 @@ export function useSfxSettings(rt: Pick<SettingsRuntime, 'useState' | 'useCallba
   ];
   const hooks: SfxHookView[] = hookNames.map((name) => {
     const cue = preview.hook(name);
-    const path = index?.hookPaths?.[name];
+    const path = index?.hookDisplayPaths?.[name];
     const origin = cue?.origin ?? 'none';
     return {
       builtin: builtin.has(name),

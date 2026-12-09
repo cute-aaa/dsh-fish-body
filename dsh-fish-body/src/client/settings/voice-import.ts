@@ -18,9 +18,9 @@ import {
   readVoicePackBatch,
   readVoicePackPreviews,
   readWeightImportScan,
+  VOICE_REF_TEXT_MAX_CHARS,
   type PackErrorView,
   type PlacementView,
-  type TextLineView,
   type VoicePackApplyView,
   type WeightImportCandidateView,
   type WeightImportScanView,
@@ -30,6 +30,7 @@ import { INPUT_CLASS, makeUiKit } from './ui.ts';
 import { pickFile, pickFolder } from './layout-api.ts';
 import { pickDirStorage, readPickDirs, rememberPickDir, startFor } from './pick-dirs.ts';
 import { postJson, rescanVoiceProvider } from './voice-api.ts';
+import { publicPath, publicText } from './public-path.ts';
 
 /** 「导入音色…」按钮（卡里那一段）的输入。 */
 export interface VoiceImportRowProps {
@@ -148,6 +149,25 @@ export function buildImportItems(
   });
 }
 
+/** “开始导入”当前被什么挡住；null = 可以提交。 */
+export type ImportBlocker = 'not-scanned' | 'no-dir' | 'no-selection' | 'missing-ref' | null;
+
+/**
+ * 判断开始导入被哪一项挡住。
+ *
+ * @param scan - 当前权重扫描结果。
+ * @param checked - 已勾选条数。
+ * @param missingRef - 已勾选但缺参考音频的条数。
+ * @returns 第一条可操作阻断原因；null 表示资料齐全。
+ */
+export function importBlockerOf(scan: WeightImportScanView | null, checked: number, missingRef: number): ImportBlocker {
+  if (scan === null) return 'not-scanned';
+  if (scan.voicesDir === '') return 'no-dir';
+  if (checked === 0) return 'no-selection';
+  if (missingRef > 0) return 'missing-ref';
+  return null;
+}
+
 /**
  * 造「导入音色…」这一段：两个按钮（导入 / 扫描）+ 一句说明 + 音色包目录的结构说明。
  *
@@ -188,7 +208,7 @@ export function makeVoiceImportRow(rt: SettingsRuntime): FunctionComponent<Voice
             .replace('{ready}', String(result.ready))
             .replace('{total}', String(result.total));
           // 一个都没扫到可合成音色时，把宿主给的第一条诊断接在后面：否则只剩一个 0，用户不知道差什么。
-          const note = result.ready === 0 && result.notes.length > 0 ? ' · ' + result.notes[0] : '';
+          const note = result.ready === 0 && result.notes.length > 0 ? ' · ' + publicText(result.notes[0] ?? '') : '';
           setMessage(done + note);
           props.onScanned();
         })
@@ -232,7 +252,7 @@ export function makeVoiceImportRow(rt: SettingsRuntime): FunctionComponent<Voice
               key: 'msg',
               className: 'dsh-pet-cfg__msg' + (message.startsWith('!') ? ' is-err' : ''),
               role: 'status',
-              children: [message.replace(/^!/, '')],
+              children: [publicText(message.replace(/^!/, ''))],
             }),
         h('div', {
           key: 'treeTitle',
@@ -276,10 +296,6 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
     const [overwrite, setOverwrite] = useState(false);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
-    // 候选行与「这一批是给哪一行选的」是同一个事实，所以放在同一个状态里：
-    // 分成 `lines` + `lineTarget` 两个 state 时，列表的点击回调读到的是渲染期闭包里的目标，
-    // 一旦两次 setState 落在不同批次或目标被另一次选择覆盖，就会出现「点了完全没反应」。
-    const [linePick, setLinePick] = useState<{ id: string; lines: readonly TextLineView[] } | null>(null);
     const [results, setResults] = useState<readonly VoicePackApplyView[] | null>(null);
     const [errorIds, setErrorIds] = useState<readonly string[]>([]);
     // 行的真值镜像：事件回调与 Promise 回调都可能拿到「上一次渲染」的 rows，
@@ -334,8 +350,6 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
       setMessage('');
       setResults(null);
       setErrorIds([]);
-      // 重新扫描会重建整张清单：上一份候选行属于旧目录，留着只会指向不存在的行。
-      setLinePick(null);
       void postJson('/voice/voice-pack', { provider: 'gsv', mode: 'weights', root }, 'scan')
         .then((result) => {
           const parsed = readWeightImportScan(result.scan);
@@ -384,7 +398,7 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
       });
     };
 
-    /** 选一个文本文件，读成候选行；点其中一行填进该行。 */
+    /** 选一个文本文件，直接把全部非空行写进当前音色。 */
     const pickLine = (id: string): void => {
       const storage = pickDirStorage();
       void pickFile(t('voiceImportTextTitle'), TEXT_EXTS, startFor('refText', readPickDirs(storage))).then(
@@ -401,10 +415,11 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
             .then((result) => {
               const parsed = readTextLines(result);
               if (parsed.length === 0) throw new Error(t('voiceImportLinesEmpty'));
-              // 目标行与候选行一次写入：列表里点哪一行都能读到同一个 id。
-              // 存宿主返回的整份（不再在这里切 20 行）：切多少由渲染期按 LINE_ROW_LIMIT 决定，
-              // 这样「拿到满额」这个事实还能用来判断要不要告诉用户被截断。
-              setLinePick({ id, lines: parsed });
+              const text = parsed.map((line) => line.text).join('\n');
+              if (text.length > VOICE_REF_TEXT_MAX_CHARS) {
+                throw new Error(t('voiceImportTextTooLong').replace('{max}', String(VOICE_REF_TEXT_MAX_CHARS)));
+              }
+              applyRowOrWarn(id, { refText: text });
             })
             .catch(fail);
         },
@@ -415,18 +430,30 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
     const checked = candidates.filter((candidate) => rows[candidate.id]?.checked === true);
     const missingRef = checked.filter((candidate) => (rows[candidate.id]?.refAudioPath ?? '') === '');
     const savedDir = scan?.voicesDir ?? '';
+    const savedDisplayDir = publicPath(scan?.displayVoicesDir ?? savedDir);
     const disabled = props.busy || busy;
     // 音色包目录的真值只认宿主返回值：草稿里填了但没保存，写盘时一样会被拒。
-    const canImport = scan !== null && savedDir !== '' && checked.length > 0 && missingRef.length === 0 && !disabled;
+    const blocker = importBlockerOf(scan, checked.length, missingRef.length);
+    const canImport = blocker === null && !disabled;
+    const blockerText =
+      blocker === 'not-scanned'
+        ? t('voiceImportBlockedScan')
+        : blocker === 'no-dir'
+          ? t('voiceImportPackMissing')
+          : blocker === 'no-selection'
+            ? t('voiceImportBlockedSelection')
+            : blocker === 'missing-ref'
+              ? t('voiceImportBlockedMissingRef')
+              : '';
     /** 顶部那一行：还没扫描时用草稿提示，扫描后以宿主值为准。 */
     const dirLine =
       (scan === null ? props.draftVoicesDir : savedDir) === ''
         ? t('voiceImportPackMissing')
-        : t('voiceImportPackDir').replace('{path}', scan === null ? props.draftVoicesDir : savedDir);
+        : t('voiceImportPackDir').replace('{path}', scan === null ? props.draftVoicesDir : savedDisplayDir);
     // 一个 message 状态两个落点：`!` 开头的是失败原因（贴输入框下面），其余是导入结论（页脚）。
     // 早先只有页脚一处，选目录失败时那句话在弹窗最底部，看起来就像「点了没反应」。
-    const errorText = message.startsWith('!') ? message.slice(1) : '';
-    const doneText = message.startsWith('!') ? '' : message;
+    const errorText = message.startsWith('!') ? publicText(message.slice(1)) : '';
+    const doneText = message.startsWith('!') ? '' : publicText(message);
 
     /** 勾选行 → 请求条目。 */
     const itemsOf = (): Record<string, unknown>[] => buildImportItems(checked, rows, overwrite);
@@ -497,7 +524,7 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
         return h('span', {
           key: `${id}-${kind}-one`,
           className: 'dsh-pet-cfg__mono',
-          title: value,
+          title: baseNameOf(value),
           children: baseNameOf(value),
         });
       }
@@ -518,6 +545,10 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
       const result = results?.find((item) => item.id === candidate.id);
       const failed = errorIds.includes(candidate.id);
       const badges = badgesOf(candidate);
+      const warnings =
+        !candidate.linkable && !candidate.warnings.some((warning) => /分区|partition|cross/i.test(warning))
+          ? [t('voiceImportCrossDrive'), ...candidate.warnings]
+          : candidate.warnings;
       return h('div', {
         key: candidate.id,
         className: 'dsh-pet-cfg__impRow' + (row.checked ? '' : ' is-off'),
@@ -581,10 +612,10 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
                         onClick: () => applyRowOrWarn(candidate.id, { refAudioPath: '' }),
                         children: '×',
                       }),
-                  h('input', {
+                  h('textarea', {
                     key: 'text',
-                    type: 'text',
                     className: INPUT_CLASS,
+                    rows: 2,
                     value: row.refText,
                     placeholder: t('voiceImportTextPlaceholder'),
                     disabled: disabled || !row.checked,
@@ -635,11 +666,11 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
                   }),
                 ],
               }),
-              ...candidate.warnings.map((warning, index) =>
+              ...warnings.map((warning, index) =>
                 h('div', {
                   key: `w${index}`,
                   className: 'dsh-pet-cfg__impNote',
-                  children: [warning],
+                  children: [publicText(warning)],
                 }),
               ),
               result === undefined
@@ -650,7 +681,7 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
                     children:
                       (result.status === 'written' ? t('voiceImportRowDone') : t('voiceImportRowSkipped')) +
                       (result.placed.length > 0 ? ` · ${result.placed.map(baseNameOf).join('、')}` : '') +
-                      (result.notes.length > 0 ? ` · ${result.notes.join('；')}` : ''),
+                      (result.notes.length > 0 ? ` · ${result.notes.map(publicText).join('；')}` : ''),
                   }),
               failed
                 ? h('div', { key: 'failed', className: 'dsh-pet-cfg__msg is-err', children: t('voiceImportRowFailed') })
@@ -660,12 +691,6 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
         ],
       });
     };
-
-    // 候选行是宿主返回的整份（按 LINE_ROW_LIMIT 要的），渲染前再切一次是防御：
-    // 宿主若忽略 `max`（老版本/桩），也不至于一次塞几千个按钮进 DOM。
-    // `capped` 只在「拿到的行数已经顶到上限」时成立——那时文件里可能还有更多，必须说出来。
-    const shown = linePick === null ? [] : linePick.lines.slice(0, LINE_ROW_LIMIT);
-    const capped = linePick !== null && linePick.lines.length >= LINE_ROW_LIMIT;
 
     return h('div', {
       className: 'dsh-pet-cfg__mask',
@@ -748,9 +773,11 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
                   }),
                 ],
               }),
-          scan === null ? null : h('div', { key: 'rootPath', className: 'dsh-pet-cfg__mono', children: scan.root }),
+          scan === null
+            ? null
+            : h('div', { key: 'rootPath', className: 'dsh-pet-cfg__mono', children: publicPath(scan.displayRoot) }),
           ...(scan?.notes ?? []).map((item, index) =>
-            h('div', { key: `n${index}`, className: 'dsh-pet-cfg__msg', children: [item] }),
+            h('div', { key: `n${index}`, className: 'dsh-pet-cfg__msg', children: [publicText(item)] }),
           ),
           scan === null || candidates.length === 0
             ? null
@@ -827,47 +854,6 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
           scan !== null && candidates.length === 0
             ? h('div', { key: 'empty', className: 'dsh-pet-cfg__msg', children: t('voiceImportNoRows') })
             : null,
-          linePick === null
-            ? null
-            : h('div', {
-                key: 'lines',
-                className: 'dsh-pet-cfg__section',
-                children: [
-                  h('div', { className: 'dsh-pet-cfg__msg', children: t('voiceImportLinesTitle') }),
-                  // 被截断的提示放在列表**外**：`.dsh-pet-cfg__searchList button` 这条选择器
-                  // 在测试与设置页里都表示「一行候选」，别让一句提示挤进那个语义里。
-                  capped
-                    ? h('div', {
-                        className: 'dsh-pet-cfg__msg',
-                        children: t('voiceImportLinesCapped')
-                          .replace('{shown}', String(shown.length))
-                          .replace('{limit}', String(LINE_ROW_LIMIT)),
-                      })
-                    : null,
-                  h('div', {
-                    className: 'dsh-pet-cfg__searchList',
-                    children: shown.map((line: TextLineView) =>
-                      h('button', {
-                        key: `${line.index}`,
-                        type: 'button',
-                        className: 'dsh-pet-cfg__searchRow',
-                        onClick: () => {
-                          // 目标行就在这一份候选行里，写不进去（行已不在清单）时给提示并保留列表。
-                          if (!applyRowOrWarn(linePick.id, { refText: line.text })) return;
-                          setLinePick(null);
-                        },
-                        children: [line.text],
-                      }),
-                    ),
-                  }),
-                  h('button', {
-                    type: 'button',
-                    className: 'dsh-pet-cfg__btn is-sm',
-                    onClick: () => setLinePick(null),
-                    children: t('voiceImportClose'),
-                  }),
-                ],
-              }),
           h('div', {
             key: 'actions',
             className: 'dsh-pet-cfg__actions',
@@ -876,8 +862,15 @@ export function makeVoiceImportDialog(rt: SettingsRuntime): FunctionComponent<Vo
                 key: 'import',
                 type: 'button',
                 className: 'dsh-pet-cfg__btn is-primary',
-                disabled: !canImport,
-                onClick: runImport,
+                disabled,
+                title: blockerText === '' ? undefined : blockerText,
+                onClick: () => {
+                  if (!canImport) {
+                    setMessage('!' + blockerText);
+                    return;
+                  }
+                  runImport();
+                },
                 children: t('voiceImportStart'),
               }),
               h('button', {

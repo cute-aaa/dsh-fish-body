@@ -12,6 +12,7 @@ import { postAction } from '../../shared/state.ts';
 import { postPetConfig, type PetConfigIntent } from '../../shared/pet-config-actions.ts';
 import { setMenuClick } from '../menu-service.ts';
 import { requestPluginRestart, schedulePageReload } from '../plugin-restart.ts';
+import { publicText } from '../settings/public-path.ts';
 
 /** 菜单派发的依赖。 */
 export interface MenuActionDeps {
@@ -129,6 +130,37 @@ export function createMenuActions(deps: MenuActionDeps): MenuActions {
       .catch((error: unknown) => deps.warn('[fish-body] ' + label + '异常 pet=' + petId + ' ' + String(error)));
   };
 
+  /**
+   * 手动碎碎念需要把失败原因送到气泡：动作端点只回 ok/message，不能沿用 fireAction 的纯告警。
+   *
+   * @param route - 已拼好的 /whisper 地址。
+   */
+  const fireWhisper = (route: string): void => {
+    void fetch(route, { method: 'POST' })
+      .then(async (response) => {
+        const body = (await response.json().catch(() => null)) as {
+          ok?: unknown;
+          message?: unknown;
+          reason?: unknown;
+        } | null;
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (body?.ok !== true) {
+          const reason =
+            typeof body?.message === 'string' && body.message !== ''
+              ? body.message
+              : typeof body?.reason === 'string' && body.reason !== ''
+                ? body.reason
+                : '宿主没有返回可用结果';
+          throw new Error(reason);
+        }
+      })
+      .catch((error: unknown) => {
+        const reason = publicText(error instanceof Error ? error.message : String(error));
+        deps.warn('[fish-body] 碎碎念手动触发失败 pet=' + petId + ' ' + reason);
+        deps.say?.('碎碎念失败：' + (reason || '宿主不可用'));
+      });
+  };
+
   const run = (leaf: MenuLeaf, playbackId?: string, keepFacing = false, hostInstruction = false): void => {
     // 睡觉：打扰类动作在点击这一刻就拒绝——弹一句台词，什么都不执行。
     // 放在最前面是有意的：对话弹窗、待办面板、动作点播都是纯前端行为，宿主闸门拦不到它们。
@@ -176,7 +208,7 @@ export function createMenuActions(deps: MenuActionDeps): MenuActions {
       // 「配图」菜单点的是具体某张 → 带名称让宿主用这张（不在池内宿主会回 unknown-image）；
       // 其余入口不带，仍按配置随机抽图。名称可能含空格与中文，必须编码。
       const pic = leaf.image ? '&image=' + encodeURIComponent(leaf.image) : '';
-      fireAction(ROUTE_PATH + '/whisper?pet=' + encodeURIComponent(petId) + '&surface=web' + pic, '碎碎念手动触发');
+      fireWhisper(ROUTE_PATH + '/whisper?pet=' + encodeURIComponent(petId) + '&surface=web' + pic);
       return;
     }
     if (leaf.action === 'chat') {

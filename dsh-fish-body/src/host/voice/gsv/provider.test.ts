@@ -91,6 +91,44 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+test('接入字段：真实默认值可见，目录用 $DSH_HOME，启动脚本提示不绑定本机路径', () => {
+  const provider = createGsvProvider({
+    settings: () => EMPTY_GSV_SETTINGS,
+    defaultVoicesDir: '$DSH_HOME/fish-body/voices',
+    http: stubHttp().http,
+    probeIntervalMs: 60_000,
+  });
+  disposers.push(provider);
+  const fields = new Map((provider.fields ?? []).map((field) => [field.key, field]));
+  assert.equal(fields.get('baseURL')?.defaultValue, 'http://127.0.0.1:9880');
+  assert.equal(fields.get('voicesDir')?.defaultValue, '$DSH_HOME/fish-body/voices');
+  assert.equal(fields.get('voicesDir')?.isPath, true);
+  assert.equal(fields.get('textLang')?.defaultValue, 'zh');
+  assert.equal(fields.get('promptLang')?.defaultValue, 'zh');
+  assert.match(fields.get('startScript')?.placeholder ?? '', /\.bat.*\.cmd.*\.ps1.*可执行文件/);
+  assert.equal(fields.get('startScript')?.isPath, true);
+});
+
+test('诊断中的音色包绝对路径按宿主别名显示', async () => {
+  const provider = createGsvProvider({
+    settings: () =>
+      ({
+        ...EMPTY_GSV_SETTINGS,
+        voicesDir: 'D:/private/fish-body/voices',
+      }) as const,
+    displayPath: (path) => path.replace('D:/private/fish-body', '$DSH_HOME/fish-body'),
+    http: stubHttp().http,
+    probeIntervalMs: 60_000,
+    scanTtlMs: 0,
+  });
+  try {
+    assert.match(provider.notes().join(' / '), /\$DSH_HOME\/fish-body\/voices/);
+    assert.doesNotMatch(provider.notes().join(' / '), /D:\/private/);
+  } finally {
+    provider.dispose();
+  }
+});
+
 test('没配音色包目录：不可用理由说清缺什么，合成直接失败', async () => {
   const { http } = stubHttp();
   const provider = makeProvider({ ...EMPTY_GSV_SETTINGS, voice: 'alpha' }, http);

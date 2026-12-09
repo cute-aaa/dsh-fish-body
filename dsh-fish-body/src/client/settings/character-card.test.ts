@@ -63,7 +63,7 @@ function personaOf(over: Record<string, unknown> = {}) {
         name: 'dsh-soul',
         kind: 'soul-card',
         installed: false,
-        expectedPath: '/dsh/dsh-soul/persona.json',
+        expectedPath: 'C:\\Users\\I\\private\\dsh-soul\\persona.json',
         path: null,
         scannable: true,
         lastScan: null,
@@ -142,8 +142,13 @@ describe('CharacterCard —— 角色卡', () => {
       '未安装项要有标记',
     );
     assert.ok(
-      texts(tree).some((text) => text.includes('/dsh/dsh-soul/persona.json')),
-      '期望路径要显示',
+      texts(tree).some((text) => text.includes('…/dsh-soul/persona.json')),
+      '期望路径要显示脱敏形式',
+    );
+    assert.equal(
+      texts(tree).some((text) => text.includes('C:\\Users\\I')),
+      false,
+      '不得显示真实盘符与用户目录',
     );
     assert.ok(
       labels.some((label) => label.includes('characterSourceNoScan')),
@@ -215,6 +220,51 @@ describe('CharacterCard —— 角色卡', () => {
     (toggle.props.onClick as () => void)();
     // 按钮点击只切本地状态；数据层替身的 pick/commit 计数为 0
     assert.equal(importerStub.preview, null);
+  });
+
+  test('自定义人格路径：输入框只显示末两级，未编辑保存仍回写原始路径', async () => {
+    const raw = 'C:/Users/I/private/persona.json';
+    const calls: string[] = [];
+    const sources = [
+      {
+        id: 'custom',
+        name: '自定义',
+        kind: 'custom',
+        installed: true,
+        expectedPath: raw,
+        path: raw,
+        scannable: true,
+        lastScan: null,
+      },
+      ...personaOf().sources,
+    ];
+    const tree = render({
+      persona: personaOf({ sources }),
+      integrations: {
+        view: {
+          persona: { path: raw, approvedExternal: true, state: 'ok', message: '' },
+          memory: { path: null, approvedExternal: false, state: 'unset', message: '', mode: 'auto' },
+        },
+        busy: false,
+        message: '',
+        failed: false,
+        reload: () => undefined,
+        savePersona: async (path: string | null) => {
+          calls.push(path ?? '');
+          return { ok: true };
+        },
+        saveMemory: async () => ({ ok: true }),
+      },
+    });
+    const input = flatten(tree).find(
+      (node) => node.tag === 'input' && node.props.placeholder === 'characterCustomPathHint',
+    );
+    assert.ok(input);
+    assert.equal(input.props.value, '…/private/persona.json');
+
+    (button(tree, 'characterCustomSaveScan').props.onClick as () => void)();
+    await Promise.resolve();
+    assert.deepEqual(calls, [raw], '未编辑的路径必须回写真实值');
   });
 });
 

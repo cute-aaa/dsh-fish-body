@@ -347,8 +347,12 @@ export interface SfxIndex {
   origin: Partial<Record<SfxEventSlot, SfxOrigin>>;
   /** 槽位 → 实际命中的绝对路径（宿主算好；设置页只展示，不解析路径）。 */
   paths?: Partial<Record<SfxEventSlot, string>>;
+  /** 槽位 → 实际命中路径的稳定别名；新增客户端只展示这一份。 */
+  displayPaths?: Partial<Record<SfxEventSlot, string>>;
   /** hook 名 → 实际命中的绝对路径。 */
   hookPaths?: Record<string, string>;
+  /** hook 名 → 实际命中路径的稳定别名。 */
+  hookDisplayPaths?: Record<string, string>;
   /** 槽位 → 未命中池时的「建议放这里」。 */
   suggestions?: Partial<Record<SfxEventSlot, SfxSuggestion>>;
 }

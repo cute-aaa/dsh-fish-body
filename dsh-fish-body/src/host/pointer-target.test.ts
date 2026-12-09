@@ -278,18 +278,19 @@ describe('源码守卫 —— helper 的两个兜底必须在位', () => {
     ].join('\n');
   const main = mainSource(helper);
 
-  test('#55-1 兜底显示：ready-to-show 之外还要有"加载完成后仍未显示就 show"', () => {
+  test('#55-1 首帧显示：ready-to-show 之外还要在加载完成后重绘并按需 show', () => {
     // 回调可能是单行 `() => win.showInactive()`，也可能多行（多行时先 keepOffTaskbar 再 show）：
     // 只约束"回调内部最终用 showInactive、不抢焦点"，不约束写法本身。
     assert.ok(/once\('ready-to-show', \(\) => \{?[\s\S]*?win\.showInactive\(\)/.test(main), '显示不得抢其它应用焦点');
+    assert.ok(/once\('did-finish-load'/.test(main), '必须有 did-finish-load 兜底（ready-to-show 可能永不触发）');
     assert.ok(
-      /once\('did-finish-load'/.test(main),
-      '必须有 did-finish-load 兜底（paintWhenInitiallyHidden:false 时 ready-to-show 永不触发）',
-    );
-    assert.ok(
-      /!win\.isDestroyed\(\) && !win\.isVisible\(\)\) win\.showInactive\(\)/.test(main),
+      /if \(!win\.isDestroyed\(\)\) \{[\s\S]*?win\.webContents\.invalidate\(\)[\s\S]*?if \(!win\.isVisible\(\)\) win\.showInactive\(\)/.test(
+        main,
+      ),
       '兜底必须在"仍未显示"时才 show',
     );
+    assert.ok(/win\.webContents\.invalidate\(\)/.test(main), '显示前后必须请求一次重绘');
+    assert.doesNotMatch(main, /paintWhenInitiallyHidden\s*:\s*false/, '隐藏阶段必须允许产出首帧');
   });
 
   test('#55-2 兜底轮询：主进程按真实光标独立判定，且与渲染端通道共用同一出口', () => {

@@ -29,6 +29,8 @@ export function createDesktopHelper(deps: DesktopHelperDeps) {
     userRootFor: spawn.userRootFor,
     // 系统选择框（helper 的 dialog.showOpenDialog）：路由层透传给 `pick-folder`，不可用时回落 PowerShell。
     nativePicker: spawn.nativePicker,
+    // 设置页「打开文件夹」的原生落点：优先让 Electron 走 ShellExecute。
+    nativeOpener: spawn.nativeOpener,
     markDisposed: spawn.markDisposed,
   };
 }

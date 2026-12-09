@@ -13,7 +13,7 @@
 import { findPetInstance } from './config.ts';
 
 /** 点播失败的分类；路由原样透出给调用方。 */
-export type AnimFailure = 'bad-request' | 'pet-required' | 'unknown-pet' | 'unknown-animation';
+export type AnimFailure = 'bad-request' | 'pet-required' | 'unknown-pet' | 'unknown-animation' | 'missing-animation';
 
 /**
  * 朝向：`left` = 素材原样，`right` = 镜像（渲染端贴 `scaleX(-1)`）。
@@ -121,6 +121,7 @@ export function normalizeHttpUrl(v: unknown): string | null {
  *
  * @param args - 点播参数：`cfg` 为成品配置（字段已填满，不做兜底解析）；`requested` 是 `?pet=` 原值
  *   （空串 → `pet-required`）；`name` / `url` 未规范化且二选一；`facing` 可选，没给则不动朝向。
+ *   `available` 给出实际动画文件集合；缺省时保持旧的配置白名单行为，供纯配置调用方使用。
  */
 export function decideAnim(args: {
   cfg: Record<string, Record<string, unknown>>;
@@ -128,6 +129,7 @@ export function decideAnim(args: {
   name: unknown;
   url: unknown;
   facing?: unknown;
+  available?: readonly string[];
 }): AnimDecision {
   const { cfg, requested } = args;
 
@@ -170,6 +172,13 @@ export function decideAnim(args: {
   const allowed = animationNames(found.conf.animations);
   if (!allowed.includes(name)) {
     return { ok: false, reason: 'unknown-animation', message: '没有这个动画：' + name };
+  }
+  if (args.available !== undefined && !args.available.includes(name)) {
+    return {
+      ok: false,
+      reason: 'missing-animation',
+      message: '动画素材不存在：' + name + '；请下载素材包或把同名 .webm / .mov 放进动画目录',
+    };
   }
 
   return { ok: true, petId, name, facing };

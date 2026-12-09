@@ -114,7 +114,7 @@ export function makeRenderCard(rt: SettingsRuntime): FunctionComponent<RenderCar
                   key: 'text',
                   children: t('renderMissingFiles')
                     .replace('{files}', missing.missingFiles.join('、'))
-                    .replace('{path}', missing.dir),
+                    .replace('{path}', missing.displayDir ?? '…'),
                 }),
                 h('button', {
                   key: 'rescan',

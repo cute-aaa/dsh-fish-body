@@ -26,8 +26,14 @@ const indexes = new Map<string, SfxIndex>();
 /** 已载入索引对应的缓存键：宠物 id → 键；与 {@link indexes} 一起判断「要不要重取」。 */
 const loadedKeys = new Map<string, string>();
 
+/** 每只宠物最新一次索引请求的代次：只有最新代次可以写回缓存。 */
+const indexRequestSeq = new Map<string, number>();
+
 /** 已经打过告警的「宠物 id + 缓存键」：同一份配置只提醒一次，避免每次触发都刷屏。 */
 const warned = new Set<string>();
+
+/** 动作音刷新序号：快速换皮/换渲染方式时，只允许最后一次加载结果落声。 */
+let animRefreshSeq = 0;
 
 /** 索引缓存键：素材根 + 渲染方式 + 皮肤，三者任一变化都要重取。 */
 function indexKeyOf(pet: Pet): string {
@@ -58,6 +64,8 @@ export function configureSfxFromMain(main: Record<string, unknown> | undefined):
  */
 export async function loadSfxIndex(pet: Pet): Promise<SfxIndex> {
   const key = indexKeyOf(pet);
+  const seq = (indexRequestSeq.get(pet.id) ?? 0) + 1;
+  indexRequestSeq.set(pet.id, seq);
   const cached = indexes.get(pet.id);
   if (cached !== undefined && loadedKeys.get(pet.id) === key) return cached;
   const query =
@@ -79,9 +87,12 @@ export async function loadSfxIndex(pet: Pet): Promise<SfxIndex> {
       origin: body.origin ?? {},
       // 落地信息（宿主算好的绝对路径与「建议放这里」）：设置页只展示，播放链不用它。
       ...(body.paths === undefined ? {} : { paths: body.paths }),
+      ...(body.displayPaths === undefined ? {} : { displayPaths: body.displayPaths }),
       ...(body.hookPaths === undefined ? {} : { hookPaths: body.hookPaths }),
+      ...(body.hookDisplayPaths === undefined ? {} : { hookDisplayPaths: body.hookDisplayPaths }),
       ...(body.suggestions === undefined ? {} : { suggestions: body.suggestions }),
     };
+    if (indexRequestSeq.get(pet.id) !== seq) return indexes.get(pet.id) ?? EMPTY_INDEX;
     indexes.set(pet.id, index);
     loadedKeys.set(pet.id, key);
     // 预热事件槽素材：首声不依赖「取文件 + 解码」的延迟，也避免第一下走回退路径。
@@ -103,7 +114,9 @@ export async function loadSfxIndex(pet: Pet): Promise<SfxIndex> {
  * @param index - 索引。
  */
 export function setSfxIndex(pet: Pet, index: SfxIndex): void {
+  indexRequestSeq.set(pet.id, (indexRequestSeq.get(pet.id) ?? 0) + 1);
   indexes.set(pet.id, index);
+  loadedKeys.set(pet.id, indexKeyOf(pet));
 }
 
 /**
@@ -191,8 +204,43 @@ export function playPetAnimSfx(pet: Pet, anim: string, skinLayer?: SfxLayer | nu
   );
 }
 
+/**
+ * 切换渲染方式或皮肤后刷新当前动作音。
+ *
+ * 先停掉旧时间线，再等待对应索引；快速连续切换时只让最后一代结果落声，
+ * 避免旧 renderer/model 的迟到请求把新声音顶掉。
+ *
+ * @param pet - 宠物。
+ * @param anim - 当前动画 / 动作 / gesture 名。
+ * @param skinLayer - 皮肤清单里的显式覆盖。
+ * @returns 取消本次待播放结果的函数；卸载时必须调用。
+ */
+export function refreshPetAnimSfx(pet: Pet, anim: string, skinLayer?: SfxLayer | null): () => void {
+  const seq = ++animRefreshSeq;
+  stopScheduledSfx();
+  void loadSfxIndex(pet).then(() => {
+    if (seq !== animRefreshSeq) return;
+    const cues = planOf(pet, skinLayer).anim(anim);
+    if (cues.length === 0) return;
+    scheduleSfx(
+      cues.map((cue) => ({
+        url: sfxUrl(pet, cue.file),
+        at: cue.at,
+        ...(cue.everyMs === null ? {} : { everyMs: cue.everyMs }),
+        volume: cue.volume,
+      })),
+    );
+  });
+  return () => {
+    if (seq !== animRefreshSeq) return;
+    animRefreshSeq += 1;
+    stopScheduledSfx();
+  };
+}
+
 /** 停掉当前动画排下的动作音（切源、冻结、卸载时调用）。 */
 export function stopPetAnimSfx(): void {
+  animRefreshSeq += 1;
   stopScheduledSfx();
 }
 
@@ -216,7 +264,9 @@ export function playPetHook(pet: Pet, hook: string, skinLayer?: SfxLayer | null)
 
 /** 清空索引与告警状态（测试用）。@internal */
 export function resetPetSfx(): void {
+  animRefreshSeq += 1;
   indexes.clear();
   loadedKeys.clear();
+  indexRequestSeq.clear();
   warned.clear();
 }

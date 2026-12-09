@@ -114,6 +114,8 @@ export async function handlePacksRoutes(deps: PetRouteDeps, input: RouteInput): 
             })();
 
     if (!result.ok) return failResult('pack-install-failed', result.message);
+    // 资源包改变了动画候选目录：让两端先重新探测，再按新清单取“动作”。
+    deps.state?.writeSection('config', {});
     return okResult({ ok: true, pack: result.installed });
   }
 
@@ -124,6 +126,7 @@ export async function handlePacksRoutes(deps: PetRouteDeps, input: RouteInput): 
     const id = String(parsed.value.id ?? '').trim();
     if (!isValidPackId(id)) return failResult('bad-request', '包 id 非法');
     if (!removePack(deps.packsRoot, id)) return failResult('not-found', `没有安装 ${id}`);
+    deps.state?.writeSection('config', {});
     return okResult({ ok: true, id });
   }
 

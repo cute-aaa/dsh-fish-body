@@ -9,6 +9,7 @@
 import { openFolderOf } from './open-folder.ts';
 import type { FolderTarget } from '../../shared/folders.ts';
 import type { SettingsRuntime } from './runtime.ts';
+import { publicText } from './public-path.ts';
 
 /** 按钮的输入。 */
 export interface FolderButtonProps {
@@ -26,7 +27,7 @@ export interface FolderButtonProps {
 
 /** 行内提示：问「是否创建」或说明一次失败。 */
 type FolderTip =
-  { readonly kind: 'create'; readonly path: string } | { readonly kind: 'failed'; readonly message: string };
+  { readonly kind: 'create'; readonly displayPath: string } | { readonly kind: 'failed'; readonly message: string };
 
 /**
  * 造按钮组件。
@@ -51,10 +52,13 @@ export function makeFolderButton(rt: Pick<SettingsRuntime, 'h' | 't' | 'useState
           return;
         }
         if (outcome.reason === 'not-found') {
-          setTip({ kind: 'create', path: outcome.path });
+          setTip({ kind: 'create', displayPath: outcome.displayPath });
           return;
         }
-        setTip({ kind: 'failed', message: outcome.message === '' ? t('sfxOpenFolderFailed') : outcome.message });
+        setTip({
+          kind: 'failed',
+          message: publicText(outcome.message === '' ? t('sfxOpenFolderFailed') : outcome.message),
+        });
       });
     };
 
@@ -70,7 +74,7 @@ export function makeFolderButton(rt: Pick<SettingsRuntime, 'h' | 't' | 'useState
                 children: tip.kind === 'create' ? t('sfxFolderMissing') : tip.message,
               }),
               tip.kind === 'create'
-                ? h('code', { key: 'p', className: 'dsh-pet-cfg__sfxPattern', children: tip.path })
+                ? h('code', { key: 'p', className: 'dsh-pet-cfg__sfxPattern', children: tip.displayPath })
                 : null,
               h('span', {
                 key: 'a',

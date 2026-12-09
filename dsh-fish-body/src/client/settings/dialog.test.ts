@@ -4,7 +4,7 @@
  * 三条契约：
  *   1. 四种场景各有自己的文案与按钮组合：只剩一只时不给「确认」；同步与删除的确认色不同；
  *   2. 点遮罩、取消、「知道了」都只关闭，不触发动作；点确认才回调；
- *   3. 删除文案里带出当前宠物 id，损坏文案里带出真实写入路径（用户要照着去备份）。
+ *   3. 删除文案里带出当前宠物 id，损坏文案只带脱敏写入路径。
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ interface Node {
 }
 
 const h = ((tag: unknown, props: Record<string, unknown>) => ({ tag, props })) as unknown as typeof jsx;
-const Dialog = makeDialog({ h, t: (key: string) => key } as never);
+const Dialog = makeDialog({ h, t: (key: string) => (key === 'corruptBody' ? 'corruptBody {path}' : key) } as never);
 
 function flatten(node: unknown): Node[] {
   if (node === null || node === undefined || typeof node === 'string') return [];
@@ -81,10 +81,14 @@ describe('SettingsDialog —— 确认弹窗', () => {
     assert.ok(texts(tree).includes('confirmReset'), '正文走 confirmReset（写明会覆盖用户配置）');
   });
 
-  test('损坏：标题与正文都换成损坏那套，正文里带真实路径', () => {
+  test('损坏：标题与正文都换成损坏那套，正文只带脱敏路径', () => {
     const { tree } = render({ kind: 'corrupt', path: 'C:/x/main-config.jsonc' });
     assert.ok(texts(tree).includes('corruptTitle'));
-    assert.ok(texts(tree).includes('corruptBody'), '正文走 corruptBody（内含 {path} 占位）');
+    assert.ok(
+      texts(tree).some((text) => text.startsWith('corruptBody ')),
+      '正文走 corruptBody（内含 {path} 占位）',
+    );
+    assert.equal(texts(tree).join('\n').includes('C:/x/main-config.jsonc'), false, '损坏弹窗不得显示真实盘符路径');
     assert.equal(buttons(tree)[1].props.children, 'corruptConfirm');
   });
 

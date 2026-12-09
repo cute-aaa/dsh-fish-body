@@ -8,7 +8,13 @@
  */
 
 const fsPromises = require('node:fs/promises');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createHmac, timingSafeEqual } = require('node:crypto');
 const { parseRange } = require('../range.js');
+
+/** `/open-path` 的请求体上限：只传一个目录路径与签名，8 KiB 足够。 */
+const OPEN_PATH_BODY_MAX = 8 * 1024;
 
 /**
  * 造 bridge 通道。
@@ -18,8 +24,10 @@ const { parseRange } = require('../range.js');
  * @param deps.origin - 非 bridge 模式下的宿主 HTTP 源。
  * @param deps.token - 独立应用的访问凭据（只进请求头）。
  * @param deps.pick - 可选的系统选择框能力（`createPickDialog` 的返回值）；不注入时 `/pick` 回 501。
+ * @param deps.openPath - 可选的系统打开目录能力；Windows 由主进程直接拉起 Explorer，不注入时 `/open-path` 回 501。
+ * @param deps.openToken - `/open-path` 的进程随机密钥；缺失时该能力不可用。
  */
-function createBridge({ isBridge, prefix, origin, token, pick }) {
+function createBridge({ isBridge, prefix, origin, token, pick, openPath, openToken }) {
   let bridgeSeq = 0;
   /** id -> {resolve, reject}：一个请求对应宿主的一次回调应答 */
   const bridgePending = new Map();
@@ -57,6 +65,10 @@ function createBridge({ isBridge, prefix, origin, token, pick }) {
       const url = typeof req.url === 'string' ? req.url.split('?')[0] : '';
       if (req.method === 'POST' && url === '/pick') {
         handlePick(req, res);
+        return;
+      }
+      if (req.method === 'POST' && url === '/open-path') {
+        handleOpenPath(req, res);
         return;
       }
       if (req.method !== 'POST' || url !== '/respond') {
@@ -195,6 +207,84 @@ function createBridge({ isBridge, prefix, origin, token, pick }) {
     });
   }
 
+  /** 处理 `/open-path`：空串表示成功，非空字符串原样作为失败原因。 */
+  function handleOpenPath(req, res) {
+    if (typeof openPath !== 'function' || typeof openToken !== 'string' || openToken === '') {
+      res.writeHead(501, { 'content-type': 'text/plain' });
+      res.end('fish-body: open-path not supported');
+      return;
+    }
+    const deny = (status, message) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, reason: 'bad-request', message }));
+    };
+    const supplied = req.headers['x-dsh-pet-open-token'];
+    if (typeof supplied !== 'string' || !secretEqual(supplied, openToken)) {
+      deny(403, 'fish-body: forbidden');
+      return;
+    }
+    if (!/^application\/json(?:\s*;|$)/i.test(String(req.headers['content-type'] || ''))) {
+      deny(415, 'fish-body: expected application/json');
+      return;
+    }
+    let raw = '';
+    let tooLarge = false;
+    req.on('data', (c) => {
+      if (tooLarge) return;
+      raw += c;
+      if (Buffer.byteLength(raw, 'utf8') > OPEN_PATH_BODY_MAX) {
+        tooLarge = true;
+        deny(413, 'fish-body: open-path body too large');
+      }
+    });
+    req.on('end', () => {
+      if (tooLarge) return;
+      let body;
+      try {
+        body = raw === '' ? {} : JSON.parse(raw);
+      } catch {
+        deny(400, 'fish-body: bad payload');
+        return;
+      }
+      const target = body && typeof body.path === 'string' ? body.path : '';
+      const signature = body && typeof body.signature === 'string' ? body.signature : '';
+      if (target === '' || target.includes('\0') || !path.isAbsolute(target)) {
+        deny(400, 'fish-body: path must be an existing absolute directory');
+        return;
+      }
+      if (!secretEqual(signature, openSignature(openToken, target))) {
+        deny(403, 'fish-body: invalid open-path signature');
+        return;
+      }
+      let isDirectory = false;
+      try {
+        isDirectory = fs.statSync(target).isDirectory();
+      } catch {
+        isDirectory = false;
+      }
+      if (!isDirectory) {
+        deny(400, 'fish-body: path must be an existing absolute directory');
+        return;
+      }
+      Promise.resolve()
+        .then(() => openPath(target))
+        .then((failure) => {
+          const message = typeof failure === 'string' ? failure : String(failure ?? '');
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(message === '' ? { ok: true } : { ok: false, reason: 'failed', message }));
+        })
+        .catch((error) => {
+          const message = error && error.message ? String(error.message) : String(error);
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, reason: 'failed', message }));
+        });
+    });
+    req.on('error', () => {
+      if (res.writableEnded || res.destroyed) return;
+      deny(400, 'fish-body: bad payload');
+    });
+  }
+
   /** 与宿主 handlePetRoute 通信：bridge 模式走管道，手动 start-desktop 流退回 HTTP 直连 */
   async function hostRequest(method, url, body) {
     if (isBridge) return bridgeRequest(method, url, body);
@@ -217,4 +307,17 @@ function createBridge({ isBridge, prefix, origin, token, pick }) {
   };
 }
 
-module.exports = { createBridge };
+/** 比较两个 UTF-8 字符串；长度不同仍走一次固定长度比较。 */
+function secretEqual(left, right) {
+  const a = Buffer.from(String(left), 'utf8');
+  const b = Buffer.from(String(right), 'utf8');
+  if (a.byteLength !== b.byteLength) return false;
+  return timingSafeEqual(a, b);
+}
+
+/** 一条路径的宿主签名：密钥只在宿主与 Helper 内存中。 */
+function openSignature(token, target) {
+  return createHmac('sha256', token).update(target, 'utf8').digest('base64url');
+}
+
+module.exports = { createBridge, openSignature };

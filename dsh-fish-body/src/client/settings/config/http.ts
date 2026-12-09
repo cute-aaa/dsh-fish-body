@@ -22,6 +22,8 @@ export interface MetaNode {
   name: string;
   /** 绝对路径（卸载说明与调试用）。 */
   path: string;
+  /** 给用户看的稳定别名路径；旧宿主缺省时回落到 rel。 */
+  display?: string;
   kind: 'dir' | 'file' | 'pkg';
   /** 缩进层级：0 = 数据根。 */
   depth: number;
@@ -68,18 +70,24 @@ export interface RuntimeSnapshot {
 export interface ConfigMeta {
   /** 数据根（默认 `$DSH_HOME/fish-body`，可被指针文件或环境变量改到别处）。 */
   root: string;
+  /** 数据根的 `$DSH_HOME` / `$DATA_ROOT` 别名展示。 */
+  rootDisplay?: string;
   /** 目录树（顺序即展示顺序）。 */
   layout: MetaNode[];
   /** 包内只读参考（默认配置与随包素材）。 */
   readonly: MetaNode[];
   /** 用户皮肤目录（可能被 `locations.json` 指到数据根之外）。 */
   skin?: string;
+  /** 用户皮肤目录的别名展示。 */
+  skinDisplay?: string;
   /** 数据根是怎么选出来的：默认位置 / 指针文件 / 环境变量。 */
   rootSource?: 'default' | 'pointer' | 'env';
   /** 运行时状态：有没有装、装在哪。 */
   runtime?: RuntimeStatus;
   /** 插件本体目录（卸载时「不要手删」的就是它）。 */
   package?: string;
+  /** 插件包根的别名展示。 */
+  packageDisplay?: string;
   user: string;
   default: string;
   animations: string;
@@ -148,7 +156,7 @@ export interface SaveFields {
 /** 保存结果：调用方按 `kind` 分支，不再猜 HTTP 细节。 */
 export type SaveOutcome =
   | { kind: 'ok'; merged: MergedConfig }
-  | { kind: 'corrupt'; userFile: string | null }
+  | { kind: 'corrupt'; userFile: string | null; userFileDisplay: string | null }
   | { kind: 'invalid' }
   | { kind: 'error' };
 
@@ -263,11 +271,16 @@ export async function saveConfig(body: Record<string, unknown>, force: boolean):
       ok?: unknown;
       reason?: unknown;
       userFile?: unknown;
+      userFileDisplay?: unknown;
     } | null;
     if (payload && payload.ok === false) {
       // 损坏预检拦下：白名单重建会把文件里剩下的内容整份丢掉，必须让用户决定。
       if (payload.reason === 'user-config-unparsable') {
-        return { kind: 'corrupt', userFile: typeof payload.userFile === 'string' ? payload.userFile : null };
+        return {
+          kind: 'corrupt',
+          userFile: typeof payload.userFile === 'string' ? payload.userFile : null,
+          userFileDisplay: typeof payload.userFileDisplay === 'string' ? payload.userFileDisplay : null,
+        };
       }
       if (payload.reason === 'bad-request' || payload.reason === 'invalid-json') return { kind: 'invalid' };
       return { kind: 'error' };

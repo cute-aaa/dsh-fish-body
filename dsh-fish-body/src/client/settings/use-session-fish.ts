@@ -18,6 +18,7 @@ import {
 import { clearFishOffsets } from '../session-fish/offsets.ts';
 import type { Feedback } from './feedback.ts';
 import type { SettingsRuntime } from './runtime.ts';
+import { publicText } from './public-path.ts';
 
 /** 会话鱼分区的状态与动作。 */
 export interface SessionFishState {
@@ -136,7 +137,7 @@ export function useSessionFish(
     try {
       const result = await saveSessionFishSettings(draft);
       if (!result.ok) {
-        report({ kind: 'err', text: t('fish.saveFailed') + '：' + result.message });
+        report({ kind: 'err', text: publicText(t('fish.saveFailed') + '：' + result.message) });
         return false;
       }
       setDraft(result.settings);
@@ -152,7 +153,7 @@ export function useSessionFish(
     try {
       const result = await saveSessionFishSettings(DEFAULT_SESSION_FISH_SETTINGS);
       if (!result.ok) {
-        report({ kind: 'err', text: t('fish.saveFailed') + '：' + result.message });
+        report({ kind: 'err', text: publicText(t('fish.saveFailed') + '：' + result.message) });
         return false;
       }
       setDraft(result.settings);

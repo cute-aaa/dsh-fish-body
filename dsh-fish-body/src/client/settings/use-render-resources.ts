@@ -24,6 +24,8 @@ export interface RenderBucketView {
   readonly status: 'ok' | 'empty' | 'missing';
   /** 行目录（`skin/<渲染方式>`）：`count` 数的就是它。 */
   readonly dir: string;
+  /** 行目录的稳定别名展示；旧宿主缺省时回落到 `dir`。 */
+  readonly displayDir?: string;
   readonly count: number;
   /** 只含行目录里的资源（计数用）。 */
   readonly items: readonly { id: string; label: string; source: RenderSource }[];

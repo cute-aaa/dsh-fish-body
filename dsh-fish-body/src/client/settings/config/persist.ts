@@ -11,6 +11,7 @@ import { petBridge } from '../bridge.ts';
 import { buildSaveBody, saveConfig, savePetLayer, syncConfig, type SaveFields } from './http.ts';
 import type { MergedConfig } from './read.ts';
 import type { PackWrite } from './pack-writes.ts';
+import { publicPath } from '../public-path.ts';
 
 /** 保存结果；`corrupt` 带出真实写入路径，`partial` 列出没写成功的种类。 */
 export type SaveResult =
@@ -36,7 +37,9 @@ export async function persistSettings(
   fallbackUserFile: string,
 ): Promise<SaveResult> {
   const outcome = await saveConfig(buildSaveBody(fields), force);
-  if (outcome.kind === 'corrupt') return { kind: 'corrupt', path: outcome.userFile ?? fallbackUserFile };
+  if (outcome.kind === 'corrupt') {
+    return { kind: 'corrupt', path: outcome.userFileDisplay ?? publicPath(outcome.userFile ?? fallbackUserFile) };
+  }
   if (outcome.kind !== 'ok') return { kind: outcome.kind };
   // main 落盘后再逐个写种类层：每条都是整段替换，串行才不会互相覆盖（宿主侧还有一条全局队列）。
   let merged = outcome.merged;

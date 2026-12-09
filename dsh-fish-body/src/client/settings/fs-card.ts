@@ -31,6 +31,7 @@ import { treePrefixes } from './tree.ts';
 import { treeNote } from './tree-notes.ts';
 import { makeTreeRow } from './tree-row.ts';
 import { MONO_STACK, makeUiKit } from './ui.ts';
+import { publicPath, publicText } from './public-path.ts';
 
 /** 卡片的输入：宿主给的那一份元信息。 */
 export interface FsCardProps {
@@ -124,18 +125,18 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
       // 根行没有前缀：整行顶格，网格也少一列（见 style/cards.ts 的 .is-root）。
       isRoot: prefix === '',
       name: node.kind === 'dir' ? node.name + '/' : node.name,
-      path: node.path,
+      path: publicPath(node.display ?? node.rel),
       ...(treeNote(t, node.key) === undefined ? {} : { desc: treeNote(t, node.key) }),
       ...(badgeText === undefined ? {} : { badgeText }),
       exists: node.exists,
-      // 徽标与「打开」都要落在第 4 列：给了徽标就不再给按钮（只读参考本来也打不开）。
+      // 只读参考组只给徽标；其它目录给「打开」。TreeRow 会把它们收进同一个尾列动作组。
       open: node.open === undefined || badgeText !== undefined ? null : h(FolderButton, { key: 'o', which: node.open }),
     });
 
   /** 一格「位置」行：路径 + 来源说明 + 打开 / 更改位置。 */
   const locationRow = (
     key: string,
-    path: string,
+    shownPath: string,
     hint: string,
     which: MovableLocation,
     source: string | undefined,
@@ -145,7 +146,7 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
       key,
       className: 'dsh-pet-cfg__path',
       children: [
-        h('b', { key: 'p', style: { fontFamily: MONO_STACK }, children: path }),
+        h('b', { key: 'p', style: { fontFamily: MONO_STACK }, children: shownPath }),
         h(FolderButton, { key: 'o', which: which === 'root' ? 'root' : 'skin-root' }),
         h('button', {
           key: 'e',
@@ -236,7 +237,7 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
       void pickFolder(t('fsRuntimePick')).then((picked) => {
         if (picked.kind === 'cancelled') return;
         if (picked.kind === 'unsupported') {
-          setError(picked.message === '' ? t('fsLocationUnsupported') : picked.message);
+          setError(publicText(picked.message === '' ? t('fsLocationUnsupported') : picked.message));
           return;
         }
         setBusy(true);
@@ -246,7 +247,7 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
             if (outcome.snapshot !== undefined) setRuntime(outcome.snapshot);
             return;
           }
-          setError(outcome.kind === 'no-electron' ? outcome.message : t('saveError'));
+          setError(publicText(outcome.kind === 'no-electron' ? outcome.message : t('saveError')));
         });
       });
     };
@@ -303,7 +304,7 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
             kind: 'manual',
             which,
             text: '',
-            message: picked.message,
+            message: publicText(picked.message),
             ...(size === undefined ? {} : { size }),
           });
       });
@@ -319,7 +320,7 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
         setEdit({
           kind: 'failed',
           which,
-          message: outcome.kind === 'busy' ? t('fsLocationBusy') : outcome.message,
+          message: publicText(outcome.kind === 'busy' ? t('fsLocationBusy') : outcome.message),
         });
       });
     };
@@ -366,7 +367,9 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
                 className: 'dsh-pet-cfg__mono',
                 children: t('fsLocationFrom').replace(
                   '{from}',
-                  edit.which === 'root' ? paths.root : (paths.skin ?? ''),
+                  publicPath(
+                    edit.which === 'root' ? (paths.rootDisplay ?? paths.root) : (paths.skinDisplay ?? paths.skin ?? ''),
+                  ),
                 ),
               }),
               h('div', {
@@ -441,13 +444,17 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
                   className: 'dsh-pet-cfg__dialogBody',
                   children: t('fsLocationFrom').replace(
                     '{from}',
-                    edit.which === 'root' ? paths.root : (paths.skin ?? ''),
+                    publicPath(
+                      edit.which === 'root'
+                        ? (paths.rootDisplay ?? paths.root)
+                        : (paths.skinDisplay ?? paths.skin ?? ''),
+                    ),
                   ),
                 }),
                 h('div', {
                   key: 'to',
                   className: 'dsh-pet-cfg__dialogBody',
-                  children: t('fsLocationTo').replace('{to}', edit.target),
+                  children: t('fsLocationTo').replace('{to}', publicPath(edit.target)),
                 }),
                 edit.size === undefined
                   ? null
@@ -530,7 +537,7 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
               }),
               edit.message === undefined
                 ? null
-                : h('span', { key: 'm', className: 'dsh-pet-cfg__treeDesc', children: edit.message }),
+                : h('span', { key: 'm', className: 'dsh-pet-cfg__treeDesc', children: publicText(edit.message) }),
             ],
           })
         : null;
@@ -542,7 +549,7 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
             key: 'move',
             className: 'dsh-pet-cfg__note is-tight',
             children: [
-              t('fsLocationMoving').replace('{to}', edit.target),
+              t('fsLocationMoving').replace('{to}', publicPath(edit.target)),
               moveProgress === undefined
                 ? ''
                 : ' · ' +
@@ -550,7 +557,7 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
                     .replace('{done}', String(moveProgress.copiedFiles))
                     .replace('{total}', String(moveProgress.totalFiles))
                     .replace('{size}', humanBytes(moveProgress.copiedBytes)) +
-                  (moveProgress.current === '' ? '' : ' · ' + moveProgress.current),
+                  (moveProgress.current === '' ? '' : ' · ' + publicPath(moveProgress.current)),
             ],
           })
         : edit.kind === 'done'
@@ -558,7 +565,7 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
               key: 'move',
               className: 'dsh-pet-cfg__path',
               children: [
-                h('b', { key: 'b', children: t('fsLocationDone').replace('{to}', edit.target) }),
+                h('b', { key: 'b', children: t('fsLocationDone').replace('{to}', publicPath(edit.target)) }),
                 h('span', { key: 'n', className: 'dsh-pet-cfg__treeDesc', children: t('fsLocationNeedsRestart') }),
                 h('button', {
                   key: 'r',
@@ -570,15 +577,19 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
               ],
             })
           : edit.kind === 'failed'
-            ? note(t('fsLocationFailed').replace('{reason}', edit.message), true)
+            ? note(t('fsLocationFailed').replace('{reason}', publicText(edit.message)), true)
             : null;
 
     const body = [
       section(t('fsRoot'), [
-        locationRow('root', paths.root, t('fsRootHint'), 'root', rootSource, () => beginEdit('root')),
+        locationRow('root', publicPath(paths.rootDisplay ?? paths.root), t('fsRootHint'), 'root', rootSource, () =>
+          beginEdit('root'),
+        ),
       ]),
       section(t('fsSkin'), [
-        locationRow('skin', paths.skin ?? '', t('fsSkinHint'), 'skin', undefined, () => beginEdit('skin')),
+        locationRow('skin', publicPath(paths.skinDisplay ?? paths.skin ?? ''), t('fsSkinHint'), 'skin', undefined, () =>
+          beginEdit('skin'),
+        ),
       ]),
       progressNode,
       introNode,
@@ -660,7 +671,7 @@ export function makeFsCard(rt: SettingsRuntime): FunctionComponent<FsCardProps> 
             paths.profile === undefined || paths.profile === '' ? '<profile>' : paths.profile,
           ),
         }),
-        note(t('uninstallStep3').replace('{root}', paths.root), true),
+        note(t('uninstallStep3').replace('{root}', publicPath(paths.rootDisplay ?? paths.root)), true),
       ]),
     ];
 

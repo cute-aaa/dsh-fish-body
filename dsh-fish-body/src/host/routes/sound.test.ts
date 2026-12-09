@@ -34,6 +34,7 @@ const deps = (pool: Partial<SfxDirs> = {}): PetRouteDeps =>
     petConfigDir: dir,
     poolRoot: () => join(dir, 'skin'),
     userRoot: dir,
+    dshHome: dir,
   }) as unknown as PetRouteDeps;
 
 /** 写一个空文件（内容无关，路由只看路径与扩展名）。 */
@@ -192,12 +193,14 @@ describe('资源池 —— 阶段 1 验收（/sound/pool）', () => {
       events: Record<string, string>;
       origin: Record<string, string>;
       paths?: Record<string, string>;
+      displayPaths?: Record<string, string>;
       poolRoot?: string;
     };
     assert.equal(body.ok, true);
     assert.equal(body.events.click, 'xxx-click.wav');
     assert.equal(body.origin.click, 'pool-skin');
     assert.equal(body.paths?.click, join(dir, 'skin', 'layered', 'character1', 'xxx-click.wav'));
+    assert.equal(body.displayPaths?.click, '$DSH_HOME/skin/layered/character1/xxx-click.wav');
     assert.equal(body.poolRoot, join(dir, 'skin'));
   });
 
@@ -235,6 +238,6 @@ describe('资源池 —— 阶段 1 验收（/sound/pool）', () => {
     const suggestion = (result.obj as { suggestions?: Record<string, { which: string; relative: string }> }).suggestions
       ?.click;
     assert.equal(suggestion?.which, 'pool-layered');
-    assert.equal(suggestion?.relative, 'skin/layered/character2/character2-click.wav');
+    assert.equal(suggestion?.relative, '$DSH_HOME/skin/layered/character2/character2-click.wav');
   });
 });

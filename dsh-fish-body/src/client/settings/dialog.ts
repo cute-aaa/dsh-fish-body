@@ -10,6 +10,7 @@
 import type { FunctionComponent } from 'react';
 import type * as ReactNS from 'react';
 import type { SettingsRuntime } from './runtime.ts';
+import { publicPath } from './public-path.ts';
 
 /** 弹窗场景；`corrupt` 带出宿主给的真实写入路径，`lastOfKind` 带出删不掉的种类名。 */
 export type DialogState =
@@ -39,7 +40,7 @@ function bodyText(dialog: Exclude<DialogState, null>, t: (key: string) => string
   if (dialog.kind === 'lastOne') return t('atLeastOne');
   if (dialog.kind === 'lastOfKind') return t('lastOfKind').replace('{entry}', dialog.entry);
   if (dialog.kind === 'restore') return t('confirmRestore').replace('{name}', dialog.name);
-  if (dialog.kind === 'corrupt') return t('corruptBody').replace('{path}', dialog.path);
+  if (dialog.kind === 'corrupt') return t('corruptBody').replace('{path}', publicPath(dialog.path));
   return t('confirmReset');
 }
 

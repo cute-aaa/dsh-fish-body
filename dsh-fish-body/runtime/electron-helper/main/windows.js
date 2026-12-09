@@ -324,7 +324,6 @@ function createWindows({
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: false,
-        paintWhenInitiallyHidden: false,
         spellcheck: false,
       },
     };
@@ -400,18 +399,24 @@ function createWindows({
         }, 12000);
       });
     }
-    // 页面级缩放与渲染端 CONFIG.scale 同源；show:false 的窗口 zoomFactor 不生效，须加载后设置
-    win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(scale));
+    // 页面级缩放与渲染端 CONFIG.scale 同源；显示后立刻请求一次绘制，避免透明窗已出现却没有首帧。
+    win.webContents.on('did-finish-load', () => {
+      win.webContents.setZoomFactor(scale);
+      win.webContents.invalidate();
+    });
     setWindowIgnore(win, true);
     win.on('show', () => keepOffTaskbar(win));
     win.once('ready-to-show', () => {
       keepOffTaskbar(win);
       win.showInactive();
     });
-    // 兜底显示：paintWhenInitiallyHidden:false 时可能不产出首帧，ready-to-show 永不触发
+    // 兜底显示：首帧协议偶发不回调 ready-to-show 时，加载完成后仍要出现并立即绘制。
     win.webContents.once('did-finish-load', () => {
       setTimeout(() => {
-        if (!win.isDestroyed() && !win.isVisible()) win.showInactive();
+        if (!win.isDestroyed()) {
+          win.webContents.invalidate();
+          if (!win.isVisible()) win.showInactive();
+        }
       }, 400);
     });
     const stopPointerFallback = startPointerFallback(win);

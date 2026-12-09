@@ -15,6 +15,7 @@ import { NO_INTEGRATIONS, type IntegrationsState } from './use-integrations.ts';
 import { pickFolder } from './layout-api.ts';
 import type { SettingsRuntime } from './runtime.ts';
 import { makeUiKit } from './ui.ts';
+import { publicPath, publicText } from './public-path.ts';
 
 /** 卡片输入（这张卡不产生「未保存改动」，因此只接 busy）。 */
 export interface CompatCardProps {
@@ -47,6 +48,7 @@ export function makeCompatCard(rt: SettingsRuntime): FunctionComponent<CompatCar
     const [failed, setFailed] = useState(false);
     const [pending, setPending] = useState<CoexistMode | ''>('');
     const [draftDir, setDraftDir] = useState<string | null>(null);
+    const [draftRawDir, setDraftRawDir] = useState<string | null>(null);
     const [draftMode, setDraftMode] = useState<'auto' | 'custom' | null>(null);
     const [needsApproval, setNeedsApproval] = useState(false);
 
@@ -72,7 +74,7 @@ export function makeCompatCard(rt: SettingsRuntime): FunctionComponent<CompatCar
           setFailed(false);
           return;
         }
-        setMessage(result.message);
+        setMessage(publicText(result.message));
         setFailed(true);
       });
     };
@@ -81,7 +83,9 @@ export function makeCompatCard(rt: SettingsRuntime): FunctionComponent<CompatCar
     const coexist = snapshot?.coexist ?? null;
     const memory = snapshot?.memory ?? null;
     const mode = draftMode ?? integrations.view?.memory.mode ?? memory?.mode ?? 'auto';
-    const customDir = draftDir ?? integrations.view?.memory.path ?? memory?.customDir ?? '';
+    const customDirRaw = integrations.view?.memory.path ?? memory?.customDir ?? '';
+    const customDir = draftDir ?? publicPath(customDirRaw);
+    const customDirToSave = draftDir === null ? customDirRaw : (draftRawDir ?? draftDir);
 
     const refreshMemory = (): void => {
       void loadCompat().then((next) => setSnapshot(next));
@@ -91,7 +95,7 @@ export function makeCompatCard(rt: SettingsRuntime): FunctionComponent<CompatCar
       const outcome = await integrations.saveMemory(nextMode, dir, approve);
       if (!outcome.ok) {
         setNeedsApproval(outcome.reason === 'external-approval-required');
-        setMessage(outcome.message);
+        setMessage(publicText(outcome.message));
         setFailed(true);
         return;
       }
@@ -99,18 +103,21 @@ export function makeCompatCard(rt: SettingsRuntime): FunctionComponent<CompatCar
       setMessage('');
       setFailed(false);
       setDraftMode(null);
+      setDraftDir(null);
+      setDraftRawDir(null);
       refreshMemory();
     };
 
     const pickMemoryDir = async (): Promise<void> => {
       const picked = await pickFolder(t('compatMemoryPick'));
       if (picked.kind === 'picked') {
-        setDraftDir(picked.path);
+        setDraftDir(publicPath(picked.path));
+        setDraftRawDir(picked.path);
         setNeedsApproval(false);
         return;
       }
       if (picked.kind === 'unsupported') {
-        setMessage(picked.message || t('compatMemoryPickFailed'));
+        setMessage(publicText(picked.message || t('compatMemoryPickFailed')));
         setFailed(true);
       }
     };
@@ -201,7 +208,7 @@ export function makeCompatCard(rt: SettingsRuntime): FunctionComponent<CompatCar
             disabled: disabled || integrations.busy,
             onClick: () => {
               setDraftMode('custom');
-              if (customDir.trim() !== '') void saveMemory('custom', customDir, false);
+              if (customDir.trim() !== '') void saveMemory('custom', customDirToSave, false);
             },
             children: t('compatMemoryCustom'),
           }),
@@ -221,6 +228,7 @@ export function makeCompatCard(rt: SettingsRuntime): FunctionComponent<CompatCar
                 disabled: disabled || integrations.busy,
                 onChange: (e: { target: { value: string } }) => {
                   setDraftDir(e.target.value);
+                  setDraftRawDir(e.target.value);
                   setNeedsApproval(false);
                 },
               }),
@@ -241,7 +249,7 @@ export function makeCompatCard(rt: SettingsRuntime): FunctionComponent<CompatCar
                     type: 'button',
                     className: 'dsh-pet-cfg__btn is-sm is-primary',
                     disabled: disabled || integrations.busy || customDir.trim() === '',
-                    onClick: () => void saveMemory('custom', customDir, false),
+                    onClick: () => void saveMemory('custom', customDirToSave, false),
                     children: integrations.busy ? t('compatWorking') : t('compatMemoryReconnect'),
                   }),
                 ],
@@ -260,7 +268,7 @@ export function makeCompatCard(rt: SettingsRuntime): FunctionComponent<CompatCar
                 type: 'button',
                 className: 'dsh-pet-cfg__btn is-sm is-primary',
                 disabled: integrations.busy,
-                onClick: () => void saveMemory('custom', customDir, true),
+                onClick: () => void saveMemory('custom', customDirToSave, true),
                 children: t('compatMemoryApprove'),
               }),
               h('button', {

@@ -34,9 +34,12 @@ Object.assign(PetSprite.prototype, {
     this.rendererOptions = ['webm'];
     this.modelOptions = [];
     this.skinOptions = [];
+    // 实际拥有文件的 webm 动画名；null = 尚未成功探测，菜单保留配置内容。
+    this.animationsAvailable = null;
     // 第三方语音实现的可切音色（/voice/voices 的 providers 段）：右键「音色」读它，启动时拉一次。
     this.voiceProviders = [];
     this.probeRenderOptions();
+    this.probeAnimationOptions();
     this.probeVoiceProviders();
   },
 
@@ -81,6 +84,26 @@ Object.assign(PetSprite.prototype, {
           ? S.availableRenderers({ manifestHit: skin, models: modelProbe.list, skins: skinList, core: modelProbe.core })
           : ['webm'].concat(skin ? ['layered'] : [], modelProbe.list.length > 0 ? ['live2d'] : []);
     });
+  },
+
+  /**
+   * 拉一次实际动画清单（右键「动作」用）。
+   *
+   * 成功时只保留磁盘上真实存在的配置动画；失败时保持 null，菜单回退为完整配置，
+   * 避免一次探测失败让整个「动作」层级消失。
+   */
+  probeAnimationOptions() {
+    fetch(BASE + '/animations?pet=' + encodeURIComponent(this.pet.id))
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        this.animationsAvailable =
+          body && body.ok === true && Array.isArray(body.names)
+            ? body.names.filter((name) => typeof name === 'string')
+            : null;
+      })
+      .catch(() => {
+        this.animationsAvailable = null;
+      });
   },
 
   /**

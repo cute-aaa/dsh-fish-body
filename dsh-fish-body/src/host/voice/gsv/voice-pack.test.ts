@@ -82,7 +82,11 @@ function inputOf(made: Setup, patch: Partial<VoicePackInput> = {}): VoicePackInp
 
 /** 两个路径是不是同一个 inode（硬链接的判据）。 */
 function sameInode(a: string, b: string): boolean {
-  return statSync(a).ino === statSync(b).ino;
+  const left = statSync(a);
+  const right = statSync(b);
+  if (left.ino !== 0 && right.ino !== 0) return left.dev === right.dev && left.ino === right.ino;
+  // Windows 某些文件系统在并发测试下会短暂给 0 inode；硬链接仍可从链接计数可靠区分。
+  return left.nlink > 1 && right.nlink > 1 && left.size === right.size;
 }
 
 describe('discoverWeightRoots', () => {

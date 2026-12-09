@@ -55,6 +55,26 @@ describe('asset import', () => {
     }
   });
 
+  test('外部皮肤根发生冲突时，提示不显示真实绝对路径', () => {
+    const { root, ctx } = context();
+    const external = mkdtempSync(join(tmpdir(), 'fish-external-skin-'));
+    try {
+      const source = writeSkin(root, 'layered');
+      const externalCtx = { ...ctx, skinsDir: external };
+      assert.equal(importAsset({ kind: 'skin', renderer: 'layered', sourcePath: source }, externalCtx).ok, true);
+      const again = importAsset({ kind: 'skin', renderer: 'layered', sourcePath: source }, externalCtx);
+      assert.equal(again.ok, false);
+      if (!again.ok) {
+        assert.equal(again.reason, 'import-conflict');
+        assert.equal(again.message.includes(external), false);
+        assert.match(again.message, /^目标已存在：…\//);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(external, { recursive: true, force: true });
+    }
+  });
+
   test('live2d 目录缺少 model3 → 拒绝；webm 文件导入成功', () => {
     const { root, ctx } = context();
     try {

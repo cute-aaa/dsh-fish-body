@@ -216,7 +216,7 @@ async function open(
     // 接入配置的「服务端」状态：`{ values, secrets }`，POST 时按预设展开后写回（R2 的 UI 侧证据）。
     voiceConfig = null,
     // 音色导入夹具（R1 的用户旅程）：给了才拦 `/voice/voice-pack`、`/pick-file`、`/voice/text-lines`。
-    // `pickFiles` / `lineSets` 按调用顺序消耗：一次「Pick a line…」取一个文件路径、取一份行集；
+    // `pickFiles` / `lineSets` 按调用顺序消耗：一次「Choose text file…」取一个文件路径、取一份行集；
     // 取不到就当取消（`/pick-file` 回 `{ok:false,reason:'cancelled'}`）。
     voiceImport = null,
     // 素材导入夹具：按调用顺序消费原生选择框结果，并记录卡片最终发出的 `/assets/import`。
@@ -1110,13 +1110,13 @@ test('system → files & folders: move the skin folder, see progress, then get a
   // 第二步是确认弹窗：旧位置与新位置并排摆出来。
   const dialog = page.getByRole('dialog', { name: 'Migrate to a new location' });
   await dialog.waitFor();
-  assert.equal(await dialog.getByText('From: /test/fish-body/skin', { exact: true }).count(), 1);
-  assert.equal(await dialog.getByText('To: /test/moved-skin', { exact: true }).count(), 1);
+  assert.equal(await dialog.getByText('From: …/fish-body/skin', { exact: true }).count(), 1);
+  assert.equal(await dialog.getByText('To: …/test/moved-skin', { exact: true }).count(), 1);
   await dialog.getByRole('button', { name: 'Start migrating', exact: true }).click();
 
   // 请求体带的是 which=skin 与选中的绝对路径。
   assert.deepEqual(await page.evaluate(() => null), null);
-  await page.getByText(/Moved to \/test\/moved-skin/).waitFor();
+  await page.getByText(/Moved to …\/test\/moved-skin/).waitFor();
   assert.deepEqual(harness.movePosts, [{ which: 'skin', path: '/test/moved-skin' }]);
   // 结论行给出「已搬到新位置，重启插件后生效」+ 一个立即重启按钮。
   assert.equal(await page.getByText('Moved — restart the plugin to use the new location', { exact: true }).count(), 1);
@@ -1229,6 +1229,32 @@ test('new sections: render pair, character card, skin rows and window behaviour'
   assert.ok(stacked[1].y > stacked[0].y + 8, '360px 下两个下拉堆叠');
   const overflow = await narrow.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 1, '360px 不该横向滚动');
+
+  // 每条树行只能有一个尾列动作容器；徽标、导入、打开都在里面，不能与说明列重叠。
+  for (const row of await narrowFeel.locator('.dsh-pet-cfg__treeRow').all()) {
+    assert.equal(await row.locator('.dsh-pet-cfg__treeActions').count(), 1, '树行尾列必须收成一个动作组');
+  }
+
+  // 事件音效卡在 360px 下标题仍保持横排；动作组可以与标题换行，但不得压成逐字竖排。
+  await tab(narrow.page, 'Sound').click();
+  const eventHead = narrow.page.locator('.dsh-pet-cfg__cardHead', { hasText: 'Event sounds' }).first();
+  const eventTitle = eventHead.locator('.dsh-pet-cfg__cardTitle');
+  await eventTitle.waitFor();
+  const titleBox = await eventTitle.boundingBox();
+  assert.ok(titleBox !== null);
+  assert.ok(titleBox.height <= 24, `标题应保持单行：height=${titleBox.height}`);
+  assert.ok(titleBox.width > titleBox.height, '标题不能被压缩成逐字竖排');
+  const actionBox = await eventHead.locator('.dsh-pet-cfg__cardActions').boundingBox();
+  if (actionBox !== null) {
+    const overlaps =
+      titleBox.x < actionBox.x + actionBox.width &&
+      titleBox.x + titleBox.width > actionBox.x &&
+      titleBox.y < actionBox.y + actionBox.height &&
+      titleBox.y + titleBox.height > actionBox.y;
+    assert.equal(overlaps, false, '标题与卡头动作不能互相覆盖');
+  }
+  const soundOverflow = await narrow.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(soundOverflow <= 1, '声音页在 360px 也不该横向滚动');
 });
 
 test('T22: feel page shows render pair, three skin rows and window behaviour', async (t) => {
@@ -1319,6 +1345,18 @@ const cloudProvider = {
   ],
 };
 
+/** 定位一张语音接入卡；云端的正文默认收起，需要操作字段时先展开。 */
+const providerCardOf = (page, name) => page.locator('.dsh-pet-cfg__card').filter({ hasText: name }).first();
+
+const expandProviderCard = async (page, name) => {
+  const card = providerCardOf(page, name);
+  await card.waitFor();
+  const toggle = card.locator('.dsh-pet-cfg__foldToggle').first();
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+  await card.locator('.dsh-pet-cfg__foldBody').waitFor();
+  return card;
+};
+
 test('audio → 每个语音实现一张接入卡：云端骨架按 fields 生成，密钥是 password 输入', async (t) => {
   const { page } = await open(t, {
     voiceProviders: [cloudProvider],
@@ -1326,7 +1364,17 @@ test('audio → 每个语音实现一张接入卡：云端骨架按 fields 生�
   });
   await tab(page, 'Sound').click();
   await page.getByText('Voice connection', { exact: true }).waitFor();
-  await page.getByText('云端语音（骨架）', { exact: true }).waitFor();
+  const card = providerCardOf(page, '云端语音（骨架）');
+  await card.getByText('云端语音（骨架）', { exact: true }).waitFor();
+  const toggle = card.locator('.dsh-pet-cfg__foldToggle');
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false', '云端接入卡首次打开应默认收起');
+  assert.match(
+    String(await card.locator('.dsh-pet-cfg__foldSummary').innerText()),
+    /未配置云端语音/,
+    '收起时摘要仍要说明当前不可用原因',
+  );
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
   // 密钥字段是 password，且带「清除」按钮的容器（未配置时按钮不出现）
   assert.equal(await page.locator('.dsh-pet-cfg__card input[type="password"]').count(), 1);
   await page.getByPlaceholder('sk-…').waitFor();
@@ -1338,6 +1386,20 @@ test('audio → 每个语音实现一张接入卡：云端骨架按 fields 生�
       animations: 'disabled',
     });
   }
+});
+
+test('audio → 云端接入默认折叠，本地 GSV 保持展开', async (t) => {
+  const { page } = await open(t, {
+    voiceProviders: [cloudProvider, gsvImportProvider],
+    viewport: { width: 900, height: 1800 },
+  });
+  await tab(page, 'Sound').click();
+
+  const cloud = providerCardOf(page, '云端语音（骨架）');
+  await cloud.locator('.dsh-pet-cfg__foldToggle[aria-expanded="false"]').waitFor();
+  const gsv = providerCardOf(page, 'Local GSV');
+  assert.equal(await gsv.locator('.dsh-pet-cfg__foldToggle').count(), 0, 'GSV 不做折叠');
+  await gsv.getByRole('button', { name: 'Import voices…', exact: true }).waitFor();
 });
 
 /**
@@ -1477,6 +1539,7 @@ test('R2：选预设并保存后，输入框显示的就是展开后的生效值
   });
   await tab(page, 'Sound').click();
   await page.getByText('云端语音（扩展）', { exact: true }).waitFor();
+  await expandProviderCard(page, '云端语音（扩展）');
 
   // 保存前：文本字段全空——这正是 QA-19 抱怨的那个状态
   // （下拉用的是原生 <select>，空值渲染成第一项，所以「空」只对文本字段可断言）
@@ -1542,6 +1605,7 @@ test('R2：服务预设的说明与行为同源（承诺预填就真的预填）
   });
   await tab(page, 'Sound').click();
   await page.getByText('云端语音（扩展）', { exact: true }).waitFor();
+  await expandProviderCard(page, '云端语音（扩展）');
 
   // 字段说明挂在标签的 data-tip 上（悬浮即气泡），不是常显文本——所以读属性而不是 innerText。
   const description = await fieldOf(page, '服务预设').locator('.dsh-pet-cfg__flabel').first().getAttribute('data-tip');
@@ -1770,10 +1834,10 @@ test('声音 → 接入卡：保存与启停的结论只占一行', async (t) =>
 });
 
 /**
- * R1 的用户旅程（真 React + 真 Chromium）：勾一行 → 选文件 → 点候选行 → 该行参考文本输入框回填。
+ * 导入音色的用户旅程（真 React + 真 Chromium）：勾一行 → 选文件 → 整份文本直接回填当前行。
  *
  * 三条桩只替换网络：`/voice/voice-pack`（扫描结果）、`/pick-file`（系统选择框）、
- * `/voice/text-lines`（自绘候选行的来源）。判读点是**输入框的 value**——这是用户能看见的东西。
+ * `/voice/text-lines`（文本文件内容的来源）。判读点是**输入框的 value**——这是用户能看见的东西。
  */
 // 本地 GSV 的接入卡：ields 非空才会被渲染（providerFormsOf 的过滤条件），
 // 两个字段与宿主 registry 声明的一致（baseURL / voicesDir），音色导入那一段挂在它的 beforeActions 上。
@@ -1790,9 +1854,11 @@ const gsvImportProvider = {
 /** 权重扫描结果：两条候选（klee / hutao），音色包目录非空。 */
 const voiceScanFixture = {
   root: '/test/GPT-SoVITS',
+  displayRoot: '$DSH_HOME/weight-cache',
   gptDirs: ['/test/GPT-SoVITS/GPT_weights'],
   sovitsDirs: ['/test/GPT-SoVITS/SoVITS_weights'],
   voicesDir: '/test/voices',
+  displayVoicesDir: '$DSH_HOME/fish-body/voices',
   adopted: 1,
   notes: [],
   candidates: [
@@ -1837,9 +1903,9 @@ async function openVoiceImport(page) {
 }
 
 /** 弹窗里那行「参考文本」输入框。 */
-const refTextInputOf = (row) => row.locator('input[placeholder^="the sentence spoken"]');
+const refTextInputOf = (row) => row.locator('textarea[placeholder^="the sentence spoken"]');
 
-test('声音 → 导入音色：点候选行第 2 行 → 该行参考文本立刻回填', async (t) => {
+test('声音 → 导入音色：选择文本文件后全部非空行直接回填，不再出现候选列表', async (t) => {
   const { page, voiceImport } = await open(t, {
     viewport: { width: 900, height: 1800 },
     voiceProviders: [gsvImportProvider],
@@ -1850,52 +1916,25 @@ test('声音 → 导入音色：点候选行第 2 行 → 该行参考文本立�
     },
   });
   const { dialog, rows } = await openVoiceImport(page);
+  await dialog.getByText('$DSH_HOME/weight-cache', { exact: true }).waitFor();
+  const intro = await dialog.innerText();
+  assert.equal(intro.includes('$DSH_HOME/fish-body/voices'), true, '音色包目录显示稳定别名');
+  assert.equal(intro.includes('/test/voices'), false, '不显示音色包真实绝对路径');
+  assert.equal(await dialog.getByText('/test/GPT-SoVITS', { exact: true }).count(), 0, '扫描根只显示别名');
   await rows.first().locator('input[type=checkbox]').click();
-  await rows.first().getByRole('button', { name: 'Pick a line…' }).click();
-
-  const lineButtons = dialog.locator('.dsh-pet-cfg__searchList button');
-  await lineButtons.first().waitFor();
-  assert.equal(await lineButtons.count(), 3, '候选行要按宿主返回的行数渲染');
-  assert.deepEqual(await lineButtons.allInnerTexts(), ['甲', '乙', '丙'], '列表内容必须是这一份文件的行');
-
-  // 点**第 2 行**：写进去的必须是第 2 行的文本，不能总是第一行。
-  await lineButtons.nth(1).click();
-  assert.equal(await refTextInputOf(rows.first()).inputValue(), '乙', '第 2 行 → 输入框显示「乙」');
-  assert.equal(await dialog.locator('.dsh-pet-cfg__searchList').count(), 0, '选完列表关闭');
+  await rows.first().getByRole('button', { name: 'Choose text file…' }).click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.dsh-pet-cfg__impRow textarea[placeholder^="the sentence spoken"]')?.value ===
+      '甲\n乙\n丙',
+  );
+  assert.equal(await refTextInputOf(rows.first()).inputValue(), '甲\n乙\n丙', '全部非空行按换行拼接后直接回填');
+  assert.equal(await dialog.locator('.dsh-pet-cfg__searchList').count(), 0, '不再要求用户二次选择候选行');
   assert.equal(voiceImport.lineCalls.length, 1, '只读了这一份文件');
   assert.equal(voiceImport.lineCalls[0].path, '/test/ref.txt', '读的是选择框给的那个路径');
 });
 
-test('声音 → 导入音色：列表开着时换个文件 → 列表换内容且仍能回填', async (t) => {
-  const { page, voiceImport } = await open(t, {
-    viewport: { width: 900, height: 1800 },
-    voiceProviders: [gsvImportProvider],
-    voiceImport: {
-      scan: voiceScanFixture,
-      pickFiles: ['/test/a.txt', '/test/b.txt'],
-      lineSets: [linesOf('甲', '乙', '丙'), linesOf('丁', '戊')],
-    },
-  });
-  const { dialog, rows } = await openVoiceImport(page);
-  await rows.first().locator('input[type=checkbox]').click();
-
-  const lineButtons = dialog.locator('.dsh-pet-cfg__searchList button');
-  await rows.first().getByRole('button', { name: 'Pick a line…' }).click();
-  await lineButtons.first().waitFor();
-  assert.deepEqual(await lineButtons.allInnerTexts(), ['甲', '乙', '丙']);
-
-  // 列表还开着，再选另一个文件：列表内容要换成新行集（不能沿用上一份）。
-  await rows.first().getByRole('button', { name: 'Pick a line…' }).click();
-  await page.getByRole('button', { name: '戊', exact: true }).waitFor();
-  assert.deepEqual(await lineButtons.allInnerTexts(), ['丁', '戊'], '换文件后列表内容被替换');
-
-  await page.getByRole('button', { name: '戊', exact: true }).click();
-  assert.equal(await refTextInputOf(rows.first()).inputValue(), '戊', '换过文件之后仍然能回填');
-  assert.equal(voiceImport.lineCalls.length, 2, '两次选文件各读一次');
-  assert.equal(voiceImport.lineCalls[1].path, '/test/b.txt');
-});
-
-test('声音 → 导入音色：取消不动值、未勾选行不可点', async (t) => {
+test('声音 → 导入音色：取消不动值，未勾选行的文本与音频入口都不可点', async (t) => {
   const { page, voiceImport } = await open(t, {
     viewport: { width: 900, height: 1800 },
     voiceProviders: [gsvImportProvider],
@@ -1905,23 +1944,23 @@ test('声音 → 导入音色：取消不动值、未勾选行不可点', async 
       lineSets: [linesOf('甲', '乙', '丙')],
     },
   });
-  const { dialog, rows } = await openVoiceImport(page);
+  const { rows } = await openVoiceImport(page);
   await rows.first().locator('input[type=checkbox]').click();
-  await rows.first().getByRole('button', { name: 'Pick a line…' }).click();
-  const lineButtons = dialog.locator('.dsh-pet-cfg__searchList button');
-  await lineButtons.first().waitFor();
-  await lineButtons.nth(1).click();
-  assert.equal(await refTextInputOf(rows.first()).inputValue(), '乙');
+  await rows.first().getByRole('button', { name: 'Choose text file…' }).click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.dsh-pet-cfg__impRow textarea[placeholder^="the sentence spoken"]')?.value ===
+      '甲\n乙\n丙',
+  );
 
   // 取消一次（pickFiles 空了 → 桩回 cancelled）：值不变、不报错、也不再打 /voice/text-lines。
-  await rows.first().getByRole('button', { name: 'Pick a line…' }).click();
-  await page.waitForTimeout(300);
-  assert.equal(await refTextInputOf(rows.first()).inputValue(), '乙', '取消不动值');
+  await rows.first().getByRole('button', { name: 'Choose text file…' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.dsh-pet-cfg__msg.is-err').length === 0);
+  assert.equal(await refTextInputOf(rows.first()).inputValue(), '甲\n乙\n丙', '取消不动值');
   assert.equal(voiceImport.lineCalls.length, 1, '取消后不该再读文本行');
-  assert.equal(await dialog.locator('.dsh-pet-cfg__msg.is-err').count(), 0, '取消不报错');
 
   // 没勾的行：两个「选…」入口都置灰（勾选才可编辑）。
-  assert.equal(await rows.nth(1).getByRole('button', { name: 'Pick a line…' }).isDisabled(), true);
+  assert.equal(await rows.nth(1).getByRole('button', { name: 'Choose text file…' }).isDisabled(), true);
   assert.equal(
     await rows
       .nth(1)
@@ -1931,112 +1970,40 @@ test('声音 → 导入音色：取消不动值、未勾选行不可点', async 
   );
 });
 
-/**
- * R1 的容量契约（真 React + 真 Chromium）：37 行必须**全部**可选；顶到 500 行上限时列表头要**诚实**
- * 说明「文件里可能还有更多」，且不许谎报总数（宿主不返回总行数）。
- *
- * 时序纪律：不用 `waitForTimeout` 猜，一律 `waitForFunction` 轮询候选按钮数（按钮数就是用户看到的行数）。
- * 文案纪律：断言的是**渲染后的真实英文串**，不是 key；`capped` 提示只有一个 class、没有 `role`，
- * 所以按文本匹配（按 role 匹配会漏）。
- */
-const LINE_ROW_CAP = 500;
-
-/** 一份 n 行的行集（`index` 从 1 起，与宿主 `readTextLines` 同形）。 */
-const manyLines = (count) =>
-  Array.from({ length: count }, (_unused, offset) => ({ index: offset + 1, text: `line ${offset + 1}` }));
-
-/** 等候选行按钮稳定到 `count` 个（轮询 DOM，不做固定 sleep）。 */
-async function waitForLineRows(page, count) {
-  await page.waitForFunction(
-    (expected) => document.querySelectorAll('.dsh-pet-cfg__searchList button').length === expected,
-    count,
-    { timeout: 10000 },
-  );
-}
-
-test('声音 → 导入音色：37 行文件全部可选，滚到第 37 行点它 → 回填该行文本', async (t) => {
-  const { page } = await open(t, {
-    viewport: { width: 900, height: 1800 },
-    voiceProviders: [gsvImportProvider],
-    voiceImport: { scan: voiceScanFixture, pickFiles: ['/test/lines37.txt'], lineSets: [manyLines(37)] },
-  });
-  const { dialog, rows } = await openVoiceImport(page);
-  await rows.first().locator('input[type=checkbox]').click();
-  await rows.first().getByRole('button', { name: 'Pick a line…' }).click();
-
-  await waitForLineRows(page, 37);
-  const lineButtons = dialog.locator('.dsh-pet-cfg__searchList button');
-  assert.equal(await lineButtons.count(), 37, '37 行的文件必须 37 行全列出来（旧行为只有 20 行：点不到第 21 行以后）');
-
-  // 点**第 37 行**：能滚到、能点、写进去的是它自己的文本。
-  const last = lineButtons.nth(36);
-  await last.scrollIntoViewIfNeeded();
-  await last.click();
-  assert.equal(await refTextInputOf(rows.first()).inputValue(), 'line 37', '点第 37 行 → 输入框显示「line 37」');
-  assert.equal(await dialog.locator('.dsh-pet-cfg__searchList').count(), 0, '选完列表关闭');
-});
-
-test('声音 → 导入音色：1200 行只列前 500 行，列表头诚实说明被截断（不谎报总数），第 500 行仍可点', async (t) => {
-  // 桩不认 `max`，直接吐整份 1200 行——这正好覆盖「宿主忽略 max 时客户端渲染期切片」那条防御路。
+test('声音 → 导入音色：整份文本超过 300 字时拒绝回填并说明原因', async (t) => {
   const { page, voiceImport } = await open(t, {
     viewport: { width: 900, height: 1800 },
     voiceProviders: [gsvImportProvider],
-    voiceImport: { scan: voiceScanFixture, pickFiles: ['/test/lines1200.txt'], lineSets: [manyLines(1200)] },
+    voiceImport: {
+      scan: voiceScanFixture,
+      pickFiles: ['/test/long.txt'],
+      lineSets: [linesOf('风'.repeat(301))],
+    },
   });
   const { dialog, rows } = await openVoiceImport(page);
   await rows.first().locator('input[type=checkbox]').click();
-  await rows.first().getByRole('button', { name: 'Pick a line…' }).click();
+  await rows.first().getByRole('button', { name: 'Choose text file…' }).click();
 
-  await waitForLineRows(page, LINE_ROW_CAP);
-  const lineButtons = dialog.locator('.dsh-pet-cfg__searchList button');
-  assert.equal(await lineButtons.count(), LINE_ROW_CAP, '上限 500：宿主给 1200 行也只画 500 个按钮');
-
-  // 提示节点只有一个 class（没有 `role`）→ 按文本匹配。
-  const capped = dialog.locator('.dsh-pet-cfg__msg', { hasText: 'Showing the first 500 lines' });
-  await capped.first().waitFor();
-  const text = (await capped.first().innerText()).trim();
-  assert.equal(
-    text,
-    'Showing the first 500 lines (up to 500 per list; the file may have more)',
-    '只陈述已知事实：已列出前 500 行 + 单次上限 500 + 文件里可能还有更多',
-  );
-  assert.equal(text.includes('1200'), false, '不许谎报总数：宿主不返回 total，文案里不该出现 1200');
-  assert.equal(
-    await dialog.locator('.dsh-pet-cfg__searchList .dsh-pet-cfg__msg').count(),
-    0,
-    '提示放在列表外：`.dsh-pet-cfg__searchList button` 的语义仍是「一行候选」',
-  );
-
-  // 第 500 行仍然点得到（列表可滚），回填的是它自己的文本。
-  const last = lineButtons.nth(LINE_ROW_CAP - 1);
-  await last.scrollIntoViewIfNeeded();
-  await last.click();
-  assert.equal(await refTextInputOf(rows.first()).inputValue(), 'line 500', '滚到第 500 行点它 → 回填「line 500」');
-  assert.equal(await dialog.locator('.dsh-pet-cfg__searchList').count(), 0, '选完列表关闭');
-  assert.equal(voiceImport.lineCalls.length, 1, '只读了这一份文件');
+  const error = dialog.locator('.dsh-pet-cfg__msg.is-err', { hasText: 'exceeds 300 characters' });
+  await error.first().waitFor();
+  assert.equal(await refTextInputOf(rows.first()).inputValue(), '', '超限文本不应写进当前行');
+  assert.equal(voiceImport.lineCalls.length, 1, '超限判断发生在读到文本之后，不重复请求');
 });
 
-test('声音 → 导入音色：未命中上限（37 行）不出现截断提示', async (t) => {
+test('声音 → 导入音色：跨盘硬链接置灰，并在当前行说明只能复制', async (t) => {
+  const crossDrive = {
+    ...voiceScanFixture,
+    candidates: [{ ...voiceScanFixture.candidates[0], linkable: false }],
+  };
   const { page } = await open(t, {
     viewport: { width: 900, height: 1800 },
     voiceProviders: [gsvImportProvider],
-    voiceImport: { scan: voiceScanFixture, pickFiles: ['/test/lines37.txt'], lineSets: [manyLines(37)] },
+    voiceImport: { scan: crossDrive, pickFiles: [], lineSets: [] },
   });
-  const { dialog, rows } = await openVoiceImport(page);
-  await rows.first().locator('input[type=checkbox]').click();
-  await rows.first().getByRole('button', { name: 'Pick a line…' }).click();
-
-  await waitForLineRows(page, 37);
-  assert.equal(
-    await dialog.locator('.dsh-pet-cfg__msg', { hasText: 'Showing the first' }).count(),
-    0,
-    '37 行没顶到上限：不该出现「文件里可能还有更多」这类提示（判据是 >= 500）',
-  );
-  assert.equal(
-    await dialog.locator('.dsh-pet-cfg__searchList button').count(),
-    37,
-    '列表本身就是 37 行（提示的缺席不是因为列表没渲染）',
-  );
+  const { rows } = await openVoiceImport(page);
+  const row = rows.first();
+  await row.getByText('different drives', { exact: false }).waitFor();
+  assert.equal(await row.locator('option[value="hardlink"]').isDisabled(), true, '跨盘硬链接保留选项但必须置灰');
 });
 
 test('对话 → 重新拉取模型清单：不必刷整页', async (t) => {
@@ -2056,7 +2023,7 @@ test('对话 → 重新拉取模型清单：不必刷整页', async (t) => {
  * `Selected … · missing reference …` 那一行计数、`Start import` 的 disabled，以及发给 `/pick-file`
  * 的请求体里 `start` 到底有没有。
  */
-test('声音 → 导入音色：「×」只清该字段，另一字段与候选行都还在', async (t) => {
+test('声音 → 导入音色：「×」只清该字段，另一字段与权重行都还在', async (t) => {
   const { page, voiceImport } = await open(t, {
     viewport: { width: 900, height: 1800 },
     voiceProviders: [gsvImportProvider],
@@ -2074,10 +2041,13 @@ test('声音 → 导入音色：「×」只清该字段，另一字段与候选�
   // 先让这一行同时有音频与文本（每次点完都等「×」出现，别跟 fetch 抢时序）。
   await row.getByRole('button', { name: /^Reference audio/ }).click();
   await dialog.locator('.dsh-pet-cfg__clear[data-field=refAudio]').waitFor();
-  await row.getByRole('button', { name: 'Pick a line…' }).click();
-  await dialog.locator('.dsh-pet-cfg__searchList button').first().click();
+  await row.getByRole('button', { name: 'Choose text file…' }).click();
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.dsh-pet-cfg__impRow textarea[placeholder^="the sentence spoken"]')?.value === '甲\n乙',
+  );
   await dialog.locator('.dsh-pet-cfg__clear[data-field=refText]').waitFor();
-  assert.equal(await refTextInputOf(row).inputValue(), '甲');
+  assert.equal(await refTextInputOf(row).inputValue(), '甲\n乙');
 
   const clearAudio = dialog.locator('.dsh-pet-cfg__clear[data-field=refAudio]');
   const clearText = dialog.locator('.dsh-pet-cfg__clear[data-field=refText]');
@@ -2090,7 +2060,7 @@ test('声音 → 导入音色：「×」只清该字段，另一字段与候选�
   );
   assert.equal(await dialog.getByRole('button', { name: 'Start import' }).isDisabled(), false);
 
-  // 点音频 ×：音频回初始态，文本与候选行都还在，计数 +1、开始导入置灰。
+  // 点音频 ×：音频回初始态，文本与权重行都还在，计数 +1；开始导入仍可点但会说明缺音频。
   await clearAudio.click();
   await dialog.locator('.dsh-pet-cfg__clear[data-field=refAudio]').waitFor({ state: 'detached' });
   assert.equal(
@@ -2098,19 +2068,18 @@ test('声音 → 导入音色：「×」只清该字段，另一字段与候选�
     1,
     '音频按钮回到初始态',
   );
-  assert.equal(await refTextInputOf(row).inputValue(), '甲', '清音频不动参考文本');
-  assert.equal(await rows.count(), 2, '候选行都还在（只清字段，不重建清单）');
+  assert.equal(await refTextInputOf(row).inputValue(), '甲\n乙', '清音频不动参考文本');
+  assert.equal(await rows.count(), 2, '权重行都还在（只清字段，不重建清单）');
   assert.equal(await clearAudio.count(), 0, '音频空 → 它自己的 × 消失');
   assert.equal(await clearText.count(), 1, '文本的 × 仍在');
   assert.ok(
     (await dialog.locator('.dsh-pet-cfg__msg', { hasText: 'missing reference 1' }).count()) >= 1,
     '清音频 → 该行重新计入「缺参考音频」',
   );
-  assert.equal(
-    await dialog.getByRole('button', { name: 'Start import' }).isDisabled(),
-    true,
-    '缺参考音频 → 开始导入置灰',
-  );
+  const start = dialog.getByRole('button', { name: 'Start import' });
+  assert.equal(await start.isDisabled(), false, '缺参考音频不再静默置灰');
+  await start.click();
+  await dialog.locator('.dsh-pet-cfg__msg.is-err', { hasText: 'still need reference audio' }).waitFor();
 
   // 重选音频，再点文本 ×：反过来成立。
   await row.getByRole('button', { name: /^Reference audio/ }).click();
@@ -2120,7 +2089,7 @@ test('声音 → 导入音色：「×」只清该字段，另一字段与候选�
   assert.equal(await refTextInputOf(row).inputValue(), '', '文本被清空');
   assert.equal(await row.getByRole('button', { name: /^Reference audio/ }).count(), 1, '清文本不动参考音频');
   assert.equal(await dialog.locator('.dsh-pet-cfg__clear[data-field=refText]').count(), 0, '文本空 → 它的 × 消失');
-  assert.equal(await rows.count(), 2, '候选行仍然都在');
+  assert.equal(await rows.count(), 2, '权重行仍然都在');
   assert.equal(voiceImport.pickCalls.length, 3, '两次选音频 + 一次选文本文件');
 });
 

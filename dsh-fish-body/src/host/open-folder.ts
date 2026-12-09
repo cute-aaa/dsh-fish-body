@@ -143,27 +143,23 @@ export function resolveFolderTarget(
 /**
  * 用系统的「默认处理程序」打开一个目录。
  *
- * 不是写死 `explorer.exe`：Windows 上直接拉 explorer 等于绕开 ShellExecute，用户把默认文件管理器
- * 换成第三方（Directory Opus、Files 之类）时按钮会装作没生效。这里走平台的 shell：
+ * 桌面 Helper 可用时优先由 Electron `shell.openPath` 跟随系统默认文件管理器；这里是 Helper
+ * 不可用时的兜底：
  *
- * - Windows：`rundll32.exe url.dll,FileProtocolHandler <目录>`——它就是一发 ShellExecute。
+ * - Windows：`explorer.exe <目录>`。旧实现用 `rundll32 FileProtocolHandler`，实测进程成功退出
+ *   却没有窗口；打开文件夹宁可固定用 Explorer，也不能回报成功而什么都不发生。
  * - macOS：`open`（LaunchServices，跟随系统默认）。
  * - 其它：`xdg-open`（跟随 xdg-mime 默认）。
  *
  * 子进程 detach + 忽略 stdio：不等它退出，也不把它的输出接进宿主日志。
  *
  * @param path - 目录的绝对路径。
+ * @returns 子进程是否成功拉起；失败时带可显示原因。
  */
-export function openDirectory(path: string): void {
+export async function openDirectory(path: string): Promise<{ ok: true } | { ok: false; message: string }> {
   const spec = openCommandOf(path);
-  if (spec === undefined) return;
-  spawnDetached(spec, () => {
-    // rundll32 被策略拦掉时退回 explorer.exe：宁可绕开默认处理程序，也别让按钮彻底没反应。
-    // 这一步的 windowsHide 必须是 false（见 {@link OpenCommand.windowsHide}），否则窗口永远隐藏。
-    if (process.platform === 'win32') {
-      spawnDetached({ args: [path], command: 'explorer.exe', windowsHide: false });
-    }
-  });
+  if (spec === undefined) return { ok: false, message: '当前平台没有可用的文件管理器命令' };
+  return await spawnDetached(spec);
 }
 
 /** 一次「交给系统打开」的命令描述（把平台差异收敛成一个可断言的值，测试不必真的弹窗口）。 */
@@ -187,19 +183,15 @@ export interface OpenCommand {
 /**
  * 平台 → 打开命令。
  *
- * Windows 用 `rundll32 url.dll,FileProtocolHandler`：FileProtocolHandler 就是 ShellExecute 的壳，
- * 跟随用户默认的文件管理器（换过 Directory Opus / Files 也照样生效）。
- *
- * 这里**不用 `powershell -Command Start-Process`**：宿主是以隐藏窗口 + detach 的方式拉起子进程的，
- * `Start-Process` 会把继承来的 `SW_HIDE` 继续传给目标进程——实测目录打开了、窗口始终不出现。
- * rundll32 是 GUI 子系统，没有控制台可闪，也就没有这个继承问题。
+ * Windows 兜底用 `explorer.exe`：旧的 `rundll32 FileProtocolHandler` 在当前环境会成功退出但不建窗口。
+ * 不使用 `powershell -Command Start-Process`，因为隐藏窗口状态会被目标进程继承。
  *
  * @param target - 目录绝对路径。
  * @param platform - 平台（测试可指定）。
  * @returns 命令描述；平台未知时返回 `undefined`（调用方静默跳过，不猜）。
  */
 export function openCommandOf(target: string, platform: NodeJS.Platform = process.platform): OpenCommand | undefined {
-  if (platform === 'win32') return { args: ['url.dll,FileProtocolHandler', target], command: 'rundll32.exe' };
+  if (platform === 'win32') return { args: [target], command: 'explorer.exe', windowsHide: false };
   if (platform === 'darwin') return { args: [target], command: 'open' };
   if (platform === 'linux' || platform === 'freebsd' || platform === 'openbsd' || platform === 'sunos') {
     return { args: [target], command: 'xdg-open' };
@@ -213,15 +205,20 @@ export function openCommandOf(target: string, platform: NodeJS.Platform = proces
  * 必须挂 `error` 监听：`spawn` 失败是异步事件，没有监听器就是未捕获异常，会把宿主进程带走。
  *
  * @param spec - 命令描述。
- * @param onError - 启动失败时的兜底动作。
+ * @returns 进程是否被系统接受启动。
  */
-function spawnDetached(spec: OpenCommand, onError?: () => void): void {
+function spawnDetached(spec: OpenCommand): Promise<{ ok: true } | { ok: false; message: string }> {
   const child = spawn(spec.command, [...spec.args], {
     detached: true,
     // 缺省隐藏：GUI 子进程本来就没有控制台窗口可闪，true 只是别让系统先闪一下再隐藏。
     windowsHide: spec.windowsHide ?? true,
     stdio: 'ignore',
   });
-  child.on('error', () => onError?.());
   child.unref();
+  return new Promise((resolve) => {
+    child.once('spawn', () => resolve({ ok: true }));
+    child.once('error', (error) =>
+      resolve({ ok: false, message: error instanceof Error ? error.message : String(error) }),
+    );
+  });
 }

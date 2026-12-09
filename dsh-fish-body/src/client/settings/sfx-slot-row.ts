@@ -11,6 +11,7 @@ import { slotFileStem } from '../../shared/sfx/names.ts';
 import type { SfxEventSlot } from '../../shared/types.ts';
 import { NO_DIRTY, type DirtyQuery } from './dirty.ts';
 import { makeFolderButton } from './folder-button.ts';
+import { publicPath } from './public-path.ts';
 import type { SettingsRuntime } from './runtime.ts';
 import { switchNode } from './ui.ts';
 import type { SfxSettings, SfxSlotView } from './use-sfx-settings.ts';
@@ -143,12 +144,12 @@ export function makeSfxSlotMeta(rt: SettingsRuntime): FunctionComponent<SfxSlotL
               children: [
                 h('span', { key: 'n', children: t(SLOT_LABEL[view.slot] as Parameters<typeof t>[0]) }),
                 view.path !== undefined
-                  ? h('code', { key: 'p', className: 'dsh-pet-cfg__mono', children: view.path })
+                  ? h('code', { key: 'p', className: 'dsh-pet-cfg__mono', children: publicPath(view.path) })
                   : view.suggestion === undefined
                     ? null
                     : h('span', {
                         key: 's',
-                        children: t('sfxWhereToPut').replace('{path}', view.suggestion.relative),
+                        children: t('sfxWhereToPut').replace('{path}', publicPath(view.suggestion.relative)),
                       }),
               ],
             }),

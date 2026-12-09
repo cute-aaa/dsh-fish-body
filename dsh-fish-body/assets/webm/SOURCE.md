@@ -3,7 +3,7 @@
 ## 来源
 
 - 动画源文件来自上游项目 [dsh-pet](https://github.com/PC2005-cloud/dsh-pet)，本仓库是它的 fork。
-- 随包发布的是 8 段核心动作；其余动画由设置页「素材与字体」下载 `anims-extra` 资源包。
+- 随包发布的是 9 段核心动作；其余动画由设置页「素材与字体」下载 `anims-extra` 资源包。
 - `assets/core-anims.json` 的 `source` 字段与发布检查共同记录这一来源。
 
 ## 授权

@@ -34,6 +34,7 @@ export type ResultReason =
   | 'lock-required'
   | 'locked'
   | 'method-not-allowed'
+  | 'missing-animation'
   | 'no-electron'
   | 'no-sleep-animations'
   | 'not-found'

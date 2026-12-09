@@ -10,7 +10,7 @@
  * **两个 core（layered-core.js / shared-core.js）都是构建产物**：改完 src 必须重跑 `npm run build:desktop-core`
  * 再重启 Helper；否则页面加载到的是旧核心。旧核心少了新导出时本文件会降级（见 optionalProbe / pixelSideOf），
  * 绝不把「核心比本文件旧」变成「宠物窗口还在、画面全透明」。
- * 必须始终成立：任何挂载失败只告警并把舞台留空，绝不抛出到构造链——透明窗口一崩就只剩一个看不见的进程。
+ * 必须始终成立：任何挂载失败都显示可读错误，绝不抛出到构造链，也绝不让透明窗口成为唯一结果。
  * @module dsh-fish-body/runtime/electron-helper/sprite-backend
  */
 'use strict';
@@ -26,6 +26,44 @@ const BLINK_MS = 130;
 const HOP_MS = 460;
 const MOUTH_MS = 760;
 const DECAY = 3;
+
+/** 只保留路径末两级，避免挂载错误把机器目录带进透明窗口。 */
+function opaquePath(path) {
+  const parts = path
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^[A-Za-z]:/, '')
+    .split('/')
+    .filter((part) => part !== '' && part !== '.' && part !== '..');
+  const tail = parts.slice(-2);
+  return tail.length === 0 ? '…' : '…/' + tail.join('/');
+}
+
+/** 对挂载错误做展示前路径脱敏；保留 URL 与普通诊断文字。 */
+function publicErrorMessage(text) {
+  return text
+    .replace(/(['"])(\/(?!\/)[^'"\r\n]*?)\1/g, (_all, quote, path) => quote + opaquePath(path) + quote)
+    .replace(/\b[A-Za-z]:[\\/][^"'<>\r\n，。；;）)]*/g, (match) => opaquePath(match))
+    .replace(/\\\\[^\\/\r\n"'<>]+[\\/][^"'<>\r\n，。；;）)]*/g, (match) => opaquePath(match))
+    .replace(
+      /(^|[\s（(:：=])(\/(?!\/)[^\s"'<>\r\n，。；;）)]+(?:\/[^\s"'<>\r\n，。；;）)]+)+)/g,
+      (_all, lead, path) => lead + opaquePath(path),
+    );
+}
+
+/**
+ * 把后端挂载失败显示到窗口的错误条；透明舞台不能成为唯一结果。
+ *
+ * @param {PetSprite} sprite - 宠物实例。
+ * @param {string} renderer - 当前渲染方式。
+ * @param {unknown} error - 原始异常。
+ */
+function showBackendError(sprite, renderer, error) {
+  const reason = publicErrorMessage(error instanceof Error ? error.message : String(error));
+  console.error('[fish-body] 桌面 ' + renderer + ' 挂载失败 pet=' + sprite.pet.id + '：' + reason);
+  errorEl.textContent = '桌宠渲染失败（' + renderer + '）：' + (reason || '素材或运行时不可用');
+  errorEl.classList.add('visible');
+}
 
 /** 拼一个皮肤资源地址（与宿主 /skin 路由同形）。 */
 const skinUrlOf = (root, rel) => BASE + '/skin/' + encodeURIComponent(root) + '/' + rel;
@@ -532,6 +570,9 @@ async function mountLive2d(sprite, host, api) {
     model.destroy();
     return;
   }
+  if (S.applyLive2dRenderOrderCompat(model.internalModel.coreModel)) {
+    console.info('[fish-body] 桌面 live2d 已启用 Cubism Core 6 渲染顺序兼容');
+  }
   // 贴图采样：关 mipmap（PIXI 默认会给 2 的幂贴图生成 mip 链，缩小十几倍时把线稿低通糊掉）。
   // 必须在第一次渲染之前改：PIXI 只在贴图首次上传时决定要不要 mip 链，之后改 flag 不会重传。
   S.applyLive2dTextureSampling(model.textures, pixi);
@@ -768,14 +809,7 @@ Object.assign(PetSprite.prototype, {
     this.backend = api;
     const mount = this.renderer === 'live2d' ? mountLive2d : mountLayered;
     mount(this, el, api).catch((error) => {
-      console.warn(
-        '[fish-body] 桌面 ' +
-          this.renderer +
-          ' 挂载失败 pet=' +
-          this.pet.id +
-          '：' +
-          (error instanceof Error ? error.message : String(error)),
-      );
+      showBackendError(this, this.renderer, error);
     });
   },
 

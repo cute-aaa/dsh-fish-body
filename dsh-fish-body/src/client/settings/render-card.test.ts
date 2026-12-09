@@ -59,6 +59,7 @@ const resources = {
       live2d: bucket({
         status: 'missing',
         dir: '/p/live2d',
+        displayDir: '$DATA_ROOT/live2d',
         count: 0,
         items: [],
         expect: ['*.model3.json'],
@@ -147,8 +148,12 @@ describe('RenderCard —— 渲染卡', () => {
       '要写出缺哪个文件',
     );
     assert.ok(
-      all.some((text) => text.includes('/p/live2d')),
-      '要写出期望目录',
+      all.some((text) => text.includes('$DATA_ROOT/live2d')),
+      '只写出别名目录',
+    );
+    assert.ok(
+      all.every((text) => !text.includes('/p/live2d')),
+      '不能向用户展示真实绝对目录',
     );
     assert.ok(all.includes('rescan'), '要能重新扫描');
   });

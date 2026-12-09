@@ -186,11 +186,12 @@ function registerGsvStub(): () => void {
 }
 
 /** 带 userRoot 的依赖（接入配置路由要它）。 */
-function providerDeps(userRoot: string): PetRouteDeps {
+function providerDeps(userRoot: string, dshHome?: string): PetRouteDeps {
   return {
     voice: { listVoices: () => VOICES, speak: async () => ({ ok: true, file: '/x' }) },
     speech: { hear: async () => ({ ok: true, text: '' }) },
     userRoot,
+    ...(dshHome === undefined ? {} : { dshHome }),
     // 这条用例不测密钥：宿主凭据服务缺席（独立模式就是这个形状），密钥字段一律「未配」
     optionalService: () => undefined,
   } as unknown as PetRouteDeps;
@@ -221,6 +222,28 @@ describe('voice/provider-process —— 启停脚本', () => {
       assert.equal(obj.ok, false);
       assert.equal(obj.reason, 'bad-request');
       assert.match(obj.message, /未配置脚本路径/);
+    } finally {
+      dispose();
+    }
+  });
+
+  test('脚本不存在：错误提示不回显脚本绝对路径', async () => {
+    const dispose = registerGsvStub();
+    const root = tempRoot();
+    try {
+      writeFile(
+        providerFile(root),
+        JSON.stringify({ gsv: { startScript: 'D:/AI/private-scripts/start-gsv.ps1' } }),
+        'utf8',
+      );
+      const result = await handleVoiceRoutes(
+        providerDeps(root),
+        input('voice/provider-process', 'POST', JSON.stringify({ provider: 'gsv', action: 'start' })),
+      );
+      const obj = (result as { obj: { ok: boolean; message: string } }).obj;
+      assert.equal(obj.ok, false);
+      assert.doesNotMatch(obj.message, /D:[/\\]/);
+      assert.match(obj.message, /…\/private-scripts\/start-gsv\.ps1/);
     } finally {
       dispose();
     }
@@ -355,6 +378,7 @@ describe('voice/provider-config —— 接入配置读写', () => {
         ok: true,
         provider: 'gsv',
         values: { baseURL: '', voicesDir: '' },
+        rawValues: { baseURL: '', voicesDir: '' },
         // 这个 stub 没有密钥字段，所以 `secrets` 是空表（真实实现里它回答「密钥配没配」）
         secrets: {},
       });
@@ -454,6 +478,97 @@ describe('voice/provider-config —— 接入配置读写', () => {
       });
       assert.equal((result as { obj: { ok: boolean } }).obj.ok, true);
       assert.equal(JSON.parse(readFileSync(providerFile(root), 'utf8')).gsv.baseURL, 'http://127.0.0.1:9999');
+    } finally {
+      dispose();
+    }
+  });
+
+  test('路径字段：GET 用 $DSH_HOME 回显，POST 可保存别名，未保存时回显字段默认值', async () => {
+    const dispose = registerVoiceProvider({
+      id: 'gsv',
+      name: 'GSV',
+      fields: [
+        {
+          key: 'voicesDir',
+          label: '音色包目录',
+          kind: 'text',
+          isPath: true,
+          defaultValue: '$DSH_HOME/fish-body/voices',
+        },
+      ],
+      listVoices: () => [],
+      synthesize: async () => ({ data: new Uint8Array([1]), mime: 'audio/wav' }),
+    });
+    const dshHome = tempRoot();
+    const userRoot = join(dshHome, 'fish-body');
+    try {
+      const empty = await handleVoiceRoutes(
+        providerDeps(userRoot, dshHome),
+        providerInput('voice/provider-config', 'gsv', 'GET'),
+      );
+      assert.equal(
+        (empty as { obj: { values: { voicesDir: string } } }).obj.values.voicesDir,
+        '$DSH_HOME/fish-body/voices',
+      );
+
+      const saved = await handleVoiceRoutes(
+        providerDeps(userRoot, dshHome),
+        providerInput(
+          'voice/provider-config',
+          'gsv',
+          'POST',
+          JSON.stringify({ provider: 'gsv', patch: { voicesDir: '$DSH_HOME/custom-voices' } }),
+        ),
+      );
+      assert.equal(
+        (saved as { obj: { values: { voicesDir: string } } }).obj.values.voicesDir,
+        '$DSH_HOME/custom-voices',
+      );
+      assert.equal(
+        JSON.parse(readFileSync(providerFile(userRoot), 'utf8')).gsv.voicesDir,
+        '$DSH_HOME/custom-voices',
+        '配置保存别名，运行期再展开',
+      );
+    } finally {
+      dispose();
+    }
+  });
+
+  test('外部路径：values 只显示末两级，rawValues 保留原值供未编辑回写', async () => {
+    const dispose = registerVoiceProvider({
+      id: 'gsv',
+      name: 'GSV',
+      fields: [{ key: 'voicesDir', label: '音色包目录', kind: 'text', isPath: true, required: true }],
+      listVoices: () => [],
+      synthesize: async () => ({ data: new Uint8Array([1]), mime: 'audio/wav' }),
+    });
+    const dshHome = tempRoot();
+    const userRoot = join(dshHome, 'fish-body');
+    try {
+      writeFile(providerFile(userRoot), JSON.stringify({ gsv: { voicesDir: 'D:/AI/private/voices' } }), 'utf8');
+      const result = await handleVoiceRoutes(
+        providerDeps(userRoot, dshHome),
+        providerInput('voice/provider-config', 'gsv', 'GET'),
+      );
+      const obj = (result as { obj: { values: Record<string, string>; rawValues: Record<string, string> } }).obj;
+      assert.equal(obj.values.voicesDir, '…/private/voices');
+      assert.equal(obj.rawValues.voicesDir, 'D:/AI/private/voices');
+
+      const rejected = await handleVoiceRoutes(
+        providerDeps(userRoot, dshHome),
+        providerInput(
+          'voice/provider-config',
+          'gsv',
+          'POST',
+          JSON.stringify({ provider: 'gsv', patch: { voicesDir: '…/private/voices/subdir' } }),
+        ),
+      );
+      assert.equal((rejected as { obj: { reason: string } }).obj.reason, 'bad-request');
+      assert.equal(
+        JSON.parse(readFileSync(providerFile(userRoot), 'utf8')).gsv.voicesDir,
+        'D:/AI/private/voices',
+        '省略展示值不得写回配置',
+      );
     } finally {
       dispose();
     }

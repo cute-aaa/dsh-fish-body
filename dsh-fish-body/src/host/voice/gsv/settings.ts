@@ -11,12 +11,19 @@
  * 只解析不校验：缺项一律空串，由 provider 用「未配置 xx」这个理由让链跳到下一环。
  * @module dsh-fish-body/src/host/voice/gsv/settings
  */
+import { join } from 'node:path';
+import { displayPath, expandDisplayPath, type PathAliasRoots } from '../../path-display.ts';
 
 /** GSV 服务的默认地址：api_v2 的默认端口是 9880。 */
 export const GSV_DEFAULT_BASE_URL = 'http://127.0.0.1:9880';
 
 /** 文本与参考文本的默认语种：本机音色多是中文韵律，api_v2 的 `text_lang`/`prompt_lang` 又都是必填。 */
 export const GSV_DEFAULT_LANG = 'zh';
+
+/** 未配置时的音色包目录：数据根下的 `voices`。 */
+export function gsvDefaultVoicesDir(roots: PathAliasRoots): string {
+  return displayPath(join(roots.dataRoot, 'voices'), roots);
+}
 
 /** 缺「服务地址」时写给用户看的一项（进不可用理由，所以是人话而不是配置键）。 */
 export const GSV_FIELD_BASE_URL = '服务地址（baseURL）';
@@ -73,16 +80,25 @@ function str(value: unknown): string {
  * @param source - 整个 provider 配置对象（`{ gsv: {...} }`），可以是 undefined。
  * @returns 补齐默认值后的设置；`gsv` 缺席时除了 baseURL/语种都是空串。
  */
-export function gsvSettingsOf(source: unknown): GsvSettings {
+export function gsvSettingsOf(source: unknown, roots?: PathAliasRoots): GsvSettings {
   const conf = recordOf(recordOf(source).gsv);
+  const configuredVoicesDir = str(conf.voicesDir);
+  const voicesDir =
+    configuredVoicesDir === ''
+      ? roots === undefined
+        ? ''
+        : join(roots.dataRoot, 'voices')
+      : roots === undefined
+        ? configuredVoicesDir
+        : expandDisplayPath(configuredVoicesDir, roots);
   return {
     baseURL: str(conf.baseURL) || GSV_DEFAULT_BASE_URL,
     voice: str(conf.voice),
-    voicesDir: str(conf.voicesDir),
+    voicesDir,
     textLang: str(conf.textLang) || GSV_DEFAULT_LANG,
     promptLang: str(conf.promptLang) || str(conf.textLang) || GSV_DEFAULT_LANG,
-    startScript: str(conf.startScript),
-    stopScript: str(conf.stopScript),
+    startScript: roots === undefined ? str(conf.startScript) : expandDisplayPath(str(conf.startScript), roots),
+    stopScript: roots === undefined ? str(conf.stopScript) : expandDisplayPath(str(conf.stopScript), roots),
   };
 }
 

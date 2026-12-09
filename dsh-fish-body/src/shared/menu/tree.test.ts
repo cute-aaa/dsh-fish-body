@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import {
   EXPRESSION_RESET,
   accessoryMenuBranch,
+  buildMenuTree,
   buildMoreBranch,
   isSleepAllowedAction,
   modelMenuBranch,
@@ -21,6 +22,41 @@ import {
 } from './tree.ts';
 import type { MenuLeaf, MenuSlider } from './types.ts';
 import { SIZE_MAX, SIZE_MIN, SIZE_STEP } from '../pet-size.ts';
+
+const animations = {
+  idle: ['待机'],
+  turn: ['转向'],
+  drag: ['拖拽'],
+  clicks: ['点击'],
+  moves: {
+    default: { minDist: 10, maxDist: 20, margin: 0, leadSec: 0, tailSec: 0 },
+    actions: [{ name: '移动' }],
+  },
+  categories: [{ id: '随机', weight: 1, actions: ['动作A', '动作B'] }],
+  events: { whisper: ['碎碎念A', '碎碎念B'] },
+} as never;
+
+describe('buildMenuTree —— 按实际素材过滤', () => {
+  test('缺省可用集保持完整配置菜单', () => {
+    const tree = buildMenuTree(animations);
+    assert.ok(JSON.stringify(tree).includes('动作B'));
+  });
+
+  test('只保留实际存在项，并清掉空分类/空根节点', () => {
+    assert.deepEqual(buildMenuTree(animations, []), []);
+    const tree = buildMenuTree(animations, ['待机', '动作B', '碎碎念A']);
+    assert.deepEqual(tree, [
+      {
+        label: '动作',
+        children: [
+          { label: '待机', children: [{ label: '待机', anim: '待机', keepOpen: true }] },
+          { label: '随机', children: [{ label: '动作B', anim: '动作B', keepOpen: true }] },
+          { label: '碎碎念', children: [{ label: '碎碎念A', anim: '碎碎念A', keepOpen: true }] },
+        ],
+      },
+    ]);
+  });
+});
 
 describe('isSleepAllowedAction —— 睡着时仍然放行的动作', () => {
   test('睡觉 / 起来 / 维护类 / 第三方菜单项放行', () => {

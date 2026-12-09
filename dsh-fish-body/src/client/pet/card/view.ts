@@ -42,6 +42,10 @@ export interface CardViewProps {
   hitStyle: CSSProperties;
   /** 当前该挂的气泡；null 表示无气泡。 */
   bubble: ReactNode;
+  /** 渲染后端挂载失败的可读原因；null = 正常。 */
+  renderError: string | null;
+  /** 重试挂载当前渲染后端。 */
+  onRetryRender(): void;
   /** 悬浮提示是否点亮。 */
   tipOn: boolean;
   /** 宠物名：悬浮提示内容，同时作为命中区的无障碍名称。 */
@@ -111,6 +115,22 @@ export function makeCardView(rt: { h: typeof jsx }) {
             }),
           ],
         }),
+        props.renderError === null
+          ? null
+          : h('div', {
+              className: 'dsh-pet-render-error',
+              role: 'alert',
+              children: [
+                h('span', { key: 'message', className: 'dsh-pet-render-error__message', children: props.renderError }),
+                h('button', {
+                  key: 'retry',
+                  type: 'button',
+                  className: 'dsh-pet-render-error__retry',
+                  onClick: props.onRetryRender,
+                  children: '重试',
+                }),
+              ],
+            }),
         // 悬浮提示常驻只切 class，挂卸节点吃不到淡入过渡；坐标由 placeTip 直接写 style。
         // 基类给定位与显隐（TIP_BASE_CSS），本类只给宠物侧外观；pointer-events:none 在基类里，
         // 否则会挡住命中区导致 enter/leave 闪烁。

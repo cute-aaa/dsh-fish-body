@@ -7,10 +7,13 @@
  * @module dsh-fish-body/src/host/routes/open-folder
  */
 import { existsSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { readAllConfig } from '../config.ts';
 import { resolveFolderTarget, resolveGlobalFolder } from '../open-folder.ts';
 import { isGlobalFolderTarget, isPetFolderTarget, type FolderTarget } from '../../shared/folders.ts';
 import { pathsOf } from './paths.ts';
+import { PACKAGE_ROOT } from '../paths.ts';
+import { displayPath } from '../path-display.ts';
 import { skinIdOfModel } from '../sfx/scan.ts';
 import type { RendererKind, SfxFolderTarget } from '../../shared/types.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
@@ -48,7 +51,7 @@ async function openFolderRequest(deps: PetRouteDeps, input: RouteInput): Promise
         paths,
         pool: typeof deps.poolRoot === 'function' ? deps.poolRoot() : paths.poolDir,
       });
-      return openTarget(deps, target, which, create);
+      return await openTarget(deps, target, which, create);
     }
     if (!isPetFolderTarget(which)) return failResult('bad-request', WHICH_HINT);
     return openPetTarget(deps, input, which, create);
@@ -66,7 +69,12 @@ async function openFolderRequest(deps: PetRouteDeps, input: RouteInput): Promise
  * @param create - 目录不存在时是否先创建。
  * @returns 应答。
  */
-function openPetTarget(deps: PetRouteDeps, input: RouteInput, which: SfxFolderTarget, create: boolean): RouteResult {
+async function openPetTarget(
+  deps: PetRouteDeps,
+  input: RouteInput,
+  which: SfxFolderTarget,
+  create: boolean,
+): Promise<RouteResult> {
   const cfg = readAllConfig(deps.configPaths);
   const who = deps.requirePet(input.url.searchParams, () => cfg);
   if (!who.ok) return who.res;
@@ -77,7 +85,7 @@ function openPetTarget(deps: PetRouteDeps, input: RouteInput, which: SfxFolderTa
   if (target === null) {
     return failResult('not-found', '这只宠物没有「' + which + '」这一类目录');
   }
-  return openTarget(deps, target, which, create);
+  return await openTarget(deps, target, which, create);
 }
 
 /**
@@ -89,15 +97,41 @@ function openPetTarget(deps: PetRouteDeps, input: RouteInput, which: SfxFolderTa
  * @param create - 目录不存在时是否先创建。
  * @returns 应答：`ok` 或 `not-found`（带 `path`）。
  */
-function openTarget(deps: PetRouteDeps, target: string, which: FolderTarget, create: boolean): RouteResult {
+async function openTarget(
+  deps: PetRouteDeps,
+  target: string,
+  which: FolderTarget,
+  create: boolean,
+): Promise<RouteResult> {
+  const dataRoot = deps.userRoot || pathsOf(deps).root;
+  const shown = displayPath(target, {
+    dshHome: deps.dshHome ?? dirname(dataRoot),
+    dataRoot,
+    packageRoot: PACKAGE_ROOT,
+  });
+  let didCreate = false;
   if (!existsSync(target)) {
     if (!create) {
-      return failResult('not-found', '目录还不存在：' + target, { path: target });
+      return failResult('not-found', '目录还不存在：' + shown, { path: target, displayPath: shown });
     }
     mkdirSync(target, { recursive: true });
-    deps.openDir(target);
-    return okResult({ ok: true, which, path: target, created: true });
+    didCreate = true;
   }
-  deps.openDir(target);
-  return okResult({ ok: true, which, path: target });
+  const native = deps.nativeOpener === undefined ? { kind: 'unavailable' as const } : await deps.nativeOpener(target);
+  if (native.kind === 'failed') {
+    return failResult('unsupported', native.message, { path: target, displayPath: shown, which });
+  }
+  if (native.kind === 'unavailable') {
+    const fallback = await deps.openDir(target);
+    if (!fallback.ok) {
+      return failResult('unsupported', fallback.message, { path: target, displayPath: shown, which });
+    }
+  }
+  return okResult({
+    ok: true,
+    which,
+    path: target,
+    displayPath: shown,
+    ...(didCreate ? { created: true } : {}),
+  });
 }

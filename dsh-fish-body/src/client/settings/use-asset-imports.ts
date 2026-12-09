@@ -11,6 +11,7 @@ import type { Feedback } from './feedback.ts';
 import { pickFile, pickFolder, type PickOutcome } from './layout-api.ts';
 import { petBridge } from './bridge.ts';
 import type { SettingsRuntime } from './runtime.ts';
+import { publicText } from './public-path.ts';
 
 /** 素材导入状态与动作。 */
 export interface AssetImportsState {
@@ -58,7 +59,7 @@ export function useAssetImports(
 
   const finish = (ok: boolean, importedPath?: string): boolean => {
     if (ok && importedPath !== undefined) {
-      report({ kind: 'ok', text: t('assetImportDone').replace('{path}', importedPath) });
+      report({ kind: 'ok', text: t('assetImportDone').replace('{path}', publicText(importedPath)) });
     }
     return ok;
   };
@@ -72,7 +73,7 @@ export function useAssetImports(
       if (source === null) return false;
       const outcome = await importAssetRequest({ kind: 'skin', renderer, sourcePath: source });
       if (!outcome.ok) {
-        report({ kind: 'err', text: outcome.message });
+        report({ kind: 'err', text: publicText(outcome.message) });
         return false;
       }
       return finish(true, outcome.imported.relativePath);
@@ -98,7 +99,7 @@ export function useAssetImports(
         target === 'slot' ? pet?.id : undefined,
       );
       if (!outcome.ok) {
-        report({ kind: 'err', text: outcome.message });
+        report({ kind: 'err', text: publicText(outcome.message) });
         return false;
       }
       return finish(true, outcome.imported.relativePath);
@@ -110,7 +111,7 @@ export function useAssetImports(
       if (source === null) return false;
       const outcome = await importAssetRequest({ kind: 'session-fish', sourcePath: source });
       if (!outcome.ok) {
-        report({ kind: 'err', text: outcome.message });
+        report({ kind: 'err', text: publicText(outcome.message) });
         return false;
       }
       return finish(true, outcome.imported.relativePath);

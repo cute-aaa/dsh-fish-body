@@ -18,6 +18,7 @@ import { copyFile, link, mkdir, rename, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, parse } from 'node:path';
 import { toPosixPath, type GsvSettings } from './settings.ts';
 import { pairWeightsOf, versionOfWeightPath, voiceIdOfStem } from './voices.ts';
+import { VOICE_REF_TEXT_MAX_CHARS } from '../../../shared/voice-pack.ts';
 
 /** 权重文件的两种角色。 */
 export type WeightKind = 'gpt' | 'sovits';
@@ -37,7 +38,7 @@ const SOVITS_DIR_PATTERN = /^SoVITS_weights/i;
 const WEIGHT_DIR_PATTERN = /^(?:gpt|sovits|vits)_weights/i;
 
 /** 参考文本上限：一句话，超了基本是粘错内容。 */
-export const MAX_REF_TEXT_CHARS = 300;
+export const MAX_REF_TEXT_CHARS = VOICE_REF_TEXT_MAX_CHARS;
 /** 参考音频上限（字节）：切片一般 0.3–1 MB。 */
 export const MAX_REF_AUDIO_BYTES = 20 * 1024 * 1024;
 /** 文本文件上限（字节）。 */
@@ -231,14 +232,29 @@ export function idOfWeightPath(file: string): string {
 /**
  * 两个路径是不是同一个分区（硬链接能不能用就看它）。
  *
- * 判据是路径的卷根（Windows 是盘符，POSIX 恒为 `/`）——不碰磁盘，因此在文件被删掉之后
- * 仍然能回答「这里能不能硬链接」。
+ * 优先比较路径最近存在祖先的设备号，能区分 POSIX 上不同挂载点；路径尚不存在时再回落到卷根。
  *
  * @param a - 任意绝对路径。
  * @param b - 任意绝对路径。
  * @returns 同卷为 `true`；拿不到卷根（相对路径）时 `false`。
  */
 export function sameVolumeOf(a: string, b: string): boolean {
+  const deviceOf = (path: string): number | undefined => {
+    let current = path;
+    for (;;) {
+      try {
+        return statSync(current).dev;
+      } catch {
+        const parent = dirname(current);
+        if (parent === current) return undefined;
+        current = parent;
+      }
+    }
+  };
+  const leftDevice = deviceOf(a);
+  const rightDevice = deviceOf(b);
+  if (leftDevice !== undefined && rightDevice !== undefined) return leftDevice === rightDevice;
+
   // 两侧路径的来源不同（配置里是用户手写的反斜杠，候选是扫描器转过的正斜杠），
   // 所以卷根必须先统一分隔符再比——否则同盘也会被判成跨盘，界面上「引用」会无故置灰。
   const volumeOf = (path: string): string => parse(path).root.replace(/\\/g, '/').toLowerCase();

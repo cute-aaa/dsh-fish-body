@@ -110,6 +110,7 @@ describe('GET：密钥只回「配没配」', () => {
         ok: true,
         provider: 'cloud',
         values: { baseURL: '' },
+        rawValues: { baseURL: '' },
         secrets: { apiKey: false },
       });
     } finally {

@@ -147,6 +147,8 @@ export function createCardEntry(rt: CardEntryRuntime) {
     const availableRef = useRef<readonly RendererKind[]>(['webm']);
     // 第三方语音实现的可切音色快照（/voice/voices 的 providers 段）：右键「音色」用它，挂载时拉一次。
     const providersRef = useRef<VoiceProviderView[]>([]);
+    // 实际拥有文件的 webm 动画名；null = 尚未成功探测，菜单保留配置内容。
+    const animationsRef = useRef<readonly string[] | null>(null);
 
     // 素材探测：layered 看当前皮肤的清单能否取到（候选顺序与渲染器加载同一份，见 shared/layered-paths），
     // live2d 看模型清单是否非空（`/models` 空数组也算没有）；webm 恒可用——动画池来自配置，
@@ -179,24 +181,56 @@ export function createCardEntry(rt: CardEntryRuntime) {
           skins: b && Array.isArray(b.skins) ? b.skins.filter((s): s is string => typeof s === 'string') : [],
         }))
         .catch(() => ({ items: [] as PoolEntryItem[], skins: [] as string[] }));
-      void Promise.all([probeSkin, probeModels, probeSkins]).then(([hasSkin, models, skins]) => {
-        if (!alive) return;
-        modelsRef.current = [...models.models];
-        modelItemsRef.current = [...models.items];
-        skinsRef.current = [...skins.skins];
-        skinItemsRef.current = [...skins.items];
-        availableRef.current = availableRenderers({
-          manifestHit: hasSkin,
-          models: models.models,
-          skins: skins.skins,
-          core: models.core,
-        });
-      });
+      const probeAnimations = fetch(ROUTE_PATH + '/animations?pet=' + encodeURIComponent(cfg.id))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((body: { ok?: unknown; names?: unknown } | null) => {
+          if (body?.ok !== true || !Array.isArray(body.names)) return null;
+          return body.names.filter((name): name is string => typeof name === 'string');
+        })
+        .catch(() => null);
+      void Promise.all([probeSkin, probeModels, probeSkins, probeAnimations]).then(
+        ([hasSkin, models, skins, animations]) => {
+          if (!alive) return;
+          modelsRef.current = [...models.models];
+          modelItemsRef.current = [...models.items];
+          skinsRef.current = [...skins.skins];
+          skinItemsRef.current = [...skins.items];
+          animationsRef.current = animations;
+          availableRef.current = availableRenderers({
+            manifestHit: hasSkin,
+            models: models.models,
+            skins: skins.skins,
+            core: models.core,
+          });
+        },
+      );
       return () => {
         alive = false;
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps -- 探测只随素材根变化：换后端不改这只有什么素材
     }, [cfgRef.current.assetRoot]);
+
+    // 资源包安装/删除不改变 assetRoot，但会改变动作文件集合；设置页广播后只重拉这一份清单。
+    useEffect(() => {
+      let alive = true;
+      const refresh = (): void => {
+        void fetch(ROUTE_PATH + '/animations?pet=' + encodeURIComponent(cfgRef.current.id))
+          .then((r) => (r.ok ? r.json() : null))
+          .then((body: { ok?: unknown; names?: unknown } | null) => {
+            if (!alive) return;
+            animationsRef.current =
+              body?.ok === true && Array.isArray(body.names)
+                ? body.names.filter((name): name is string => typeof name === 'string')
+                : animationsRef.current;
+          })
+          .catch(() => undefined);
+      };
+      window.addEventListener('dsh-pet:assets-changed', refresh);
+      return () => {
+        alive = false;
+        window.removeEventListener('dsh-pet:assets-changed', refresh);
+      };
+    }, [cfgRef]);
 
     // 音色清单：与素材探测分开（它跟素材根无关，换皮肤不影响嗓子）。拉不到就空——那时右键不出现「音色」。
     useEffect(() => {
@@ -529,6 +563,7 @@ export function createCardEntry(rt: CardEntryRuntime) {
           cfgRef.current.renderer,
           cfgRef.current.animations,
           live.current.ownAnim?.listActionGroups?.() ?? [],
+          animationsRef.current ?? undefined,
         ),
         ...tail,
         ...(more ? [more] : []),

@@ -129,7 +129,12 @@ Object.assign(PetSprite.prototype, {
     const more = S.buildMoreBranch(this.menuItems);
     // 动作树随渲染方式不同：webm 用动画池，layered 用皮肤清单的 interaction.menu，
     // live2d 用模型声明的 Motions / Expressions（两端同一份判据，见 shared/menu/renderer-actions）。
-    const actionTree = S.actionMenuTree(this.renderer, this.animations, rendererActionGroups(this));
+    const actionTree = S.actionMenuTree(
+      this.renderer,
+      this.animations,
+      rendererActionGroups(this),
+      this.animationsAvailable || undefined,
+    );
     const tree = tools.concat(actionTree, tail, more ? [more] : []);
     if (!tree.length) return;
     this.menuOpen = true;
@@ -304,13 +309,24 @@ Object.assign(PetSprite.prototype, {
     S.setVoiceBase(BASE);
     // 图名是配置里的中文键，必须编码（可能含空格与全角字符）
     const pic = image ? '&image=' + encodeURIComponent(image) : '';
-    S.postAction(WHISPER_URL + '?pet=' + encodeURIComponent(this.pet.id) + '&surface=desktop' + pic)
-      .then((ok) => {
-        if (!ok)
-          console.warn('[fish-body] 菜单碎碎念：生成动作未成功 pet=' + this.pet.id + (image ? ' image=' + image : ''));
+    fetch(WHISPER_URL + '?pet=' + encodeURIComponent(this.pet.id) + '&surface=desktop' + pic, {
+      method: 'POST',
+    })
+      .then(async (res) => {
+        const body = await res.json().catch(() => null);
+        if (res.ok && body && body.ok === true) return;
+        const reason =
+          body && typeof body.message === 'string' && body.message !== ''
+            ? body.message
+            : body && typeof body.reason === 'string'
+              ? body.reason
+              : 'HTTP ' + res.status;
+        throw new Error(reason);
       })
       .catch((e) => {
+        const reason = e && e.message ? e.message : String(e);
         console.warn('[fish-body] 菜单碎碎念异常', e);
+        this.showWhisper('碎碎念失败：' + reason, undefined, undefined, 8000, false);
       });
   },
 

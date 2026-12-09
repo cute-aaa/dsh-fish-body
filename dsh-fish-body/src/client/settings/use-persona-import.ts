@@ -10,6 +10,7 @@
 import { ROUTE_PATH } from '../../shared/constants.ts';
 import type { Feedback } from './feedback.ts';
 import type { SettingsRuntime } from './runtime.ts';
+import { publicText } from './public-path.ts';
 
 /** 单文件解码后上限（与宿主一致：768 KiB）。 */
 export const IMPORT_FILE_MAX_BYTES = 768 * 1024;
@@ -150,7 +151,7 @@ export function usePersonaImport(
       );
       const body = await postJson('/persona/import', { pet: petId, files: payload });
       if (body === null || body.ok !== true) {
-        report({ kind: 'err', text: String(body?.message ?? t('personaImportFailed')) });
+        report({ kind: 'err', text: publicText(String(body?.message ?? t('personaImportFailed'))) });
         return;
       }
       const draft = draftOf(body.preview);
@@ -187,7 +188,7 @@ export function usePersonaImport(
         source: { kind: 'document', id: 'import', path: files.join(', ') },
       });
       if (body === null || body.ok !== true) {
-        report({ kind: 'err', text: String(body?.message ?? t('personaImportFailed')) });
+        report({ kind: 'err', text: publicText(String(body?.message ?? t('personaImportFailed'))) });
         return false;
       }
       const character = body.character as { id?: unknown; name?: unknown } | undefined;

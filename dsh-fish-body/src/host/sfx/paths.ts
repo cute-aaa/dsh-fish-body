@@ -7,9 +7,10 @@
  * @module dsh-fish-body/src/host/sfx/paths
  */
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { slotFileStem } from '../../shared/sfx/names.ts';
 import { SFX_EVENT_SLOTS } from '../../shared/sfx/types.ts';
+import { displayPath } from '../path-display.ts';
 import { displayPathOf } from '../pool/resolve.ts';
 import { soundLayerDirs } from './order.ts';
 import type { SfxDirs } from './scan.ts';
@@ -25,6 +26,10 @@ export interface SfxPathsInput {
   readonly renderer: RendererKind;
   /** 用户数据根（把绝对路径折成可读的相对路径）。 */
   readonly userRoot: string;
+  /** `$DSH_HOME`；缺省时只尝试数据根与包根别名。 */
+  readonly dshHome?: string;
+  /** `$PACKAGE` 根；缺省时包内命中会退化为文件级省略展示。 */
+  readonly packageRoot?: string;
   /** 已建好的索引。 */
   readonly index: SfxIndex;
 }
@@ -32,8 +37,41 @@ export interface SfxPathsInput {
 /** 回查结果：与 {@link SfxIndex} 同形的附加字段。 */
 export interface SfxPaths {
   readonly paths: Partial<Record<SfxEventSlot, string>>;
+  readonly displayPaths: Partial<Record<SfxEventSlot, string>>;
   readonly hookPaths: Record<string, string>;
+  readonly hookDisplayPaths: Record<string, string>;
   readonly suggestions: Partial<Record<SfxEventSlot, SfxSuggestion>>;
+}
+
+/**
+ * 命中路径 → 可公开显示的稳定表达。
+ *
+ * 已知根内使用 `$DSH_HOME` / `$DATA_ROOT` / `$PACKAGE`；自定义外部素材根不在别名范围内时
+ * 只保留末两级，避免把盘符、用户名或整段本机目录带到设置页。
+ *
+ * @param target - 命中文件绝对路径。
+ * @param input - 三个展示根。
+ * @returns 非绝对路径的展示文本。
+ */
+function publicPathOf(target: string, input: Pick<SfxPathsInput, 'userRoot' | 'dshHome' | 'packageRoot'>): string {
+  if (input.dshHome !== undefined && input.dshHome !== '' && input.packageRoot !== undefined) {
+    const aliased = displayPath(target, {
+      dshHome: input.dshHome,
+      dataRoot: input.userRoot,
+      packageRoot: input.packageRoot,
+    });
+    if (!isAbsolute(aliased)) return aliased;
+  }
+  const relativeToRoot = displayPathOf(input.userRoot, target);
+  if (!isAbsolute(relativeToRoot)) return relativeToRoot;
+  if (input.packageRoot !== undefined && input.packageRoot !== '') {
+    const rel = relative(input.packageRoot, target);
+    if (rel !== '' && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)) {
+      return '$PACKAGE/' + rel.replace(/\\/g, '/');
+    }
+  }
+  const parent = basename(dirname(target));
+  return parent === '' ? '…/' + basename(target) : '…/' + parent + '/' + basename(target);
 }
 
 /** 池的三个来源：命中它们就说明用户已经按新布局放好了，不必再提示。 */
@@ -76,16 +114,20 @@ function suggestFor(
  * @returns 命中路径、hook 路径与「建议放这里」。
  */
 export function sfxPathsOf(input: SfxPathsInput): SfxPaths {
-  const { dirs, index, model, renderer, userRoot } = input;
+  const { dirs, index, model, renderer } = input;
   const layers = soundLayerDirs(dirs, model);
   const paths: Partial<Record<SfxEventSlot, string>> = {};
+  const displayPaths: Partial<Record<SfxEventSlot, string>> = {};
   const suggestions: Partial<Record<SfxEventSlot, SfxSuggestion>> = {};
 
   for (const slot of SFX_EVENT_SLOTS) {
     const file = index.events[slot];
     if (file !== undefined && file !== '') {
       const hit = locate(layers, file);
-      if (hit !== undefined) paths[slot] = hit;
+      if (hit !== undefined) {
+        paths[slot] = hit;
+        displayPaths[slot] = publicPathOf(hit, input);
+      }
     }
     if (isPoolOrigin(index.origin[slot])) continue;
     const suggestion = suggestFor(dirs, renderer, slot);
@@ -93,17 +135,21 @@ export function sfxPathsOf(input: SfxPathsInput): SfxPaths {
     const absolute = join(suggestion.dir, suggestion.name);
     suggestions[slot] = {
       absolute,
-      relative: displayPathOf(userRoot, absolute),
+      relative: publicPathOf(absolute, input),
       which: suggestion.which,
     };
   }
 
   const hookPaths: Record<string, string> = {};
+  const hookDisplayPaths: Record<string, string> = {};
   for (const [name, file] of Object.entries(index.hooks)) {
     if (file === '') continue;
     const hit = locate(layers, file);
-    if (hit !== undefined) hookPaths[name] = hit;
+    if (hit !== undefined) {
+      hookPaths[name] = hit;
+      hookDisplayPaths[name] = publicPathOf(hit, input);
+    }
   }
 
-  return { hookPaths, paths, suggestions };
+  return { displayPaths, hookDisplayPaths, hookPaths, paths, suggestions };
 }

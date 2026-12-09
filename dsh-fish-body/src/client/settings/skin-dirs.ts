@@ -14,6 +14,7 @@ import { makeTreeRow } from './tree-row.ts';
 import { makeUiKit } from './ui.ts';
 import type { RenderResourcesState } from './use-render-resources.ts';
 import type { AssetImportsState } from './use-asset-imports.ts';
+import { publicPath } from './public-path.ts';
 
 /** 三行的固定顺序与目录前缀。 */
 const ROWS: readonly { renderer: RendererKind; prefix: string }[] = [
@@ -86,10 +87,9 @@ export function makeSkinDirs(rt: SettingsRuntime): FunctionComponent<SkinDirsPro
             key: renderer,
             prefix,
             name: renderer + '/',
-            path: bucket?.dir ?? '',
+            path: publicPath(bucket?.displayDir ?? bucket?.dir ?? ''),
             desc: detail,
             ...(badge === undefined ? {} : { badgeText: badge }),
-            keepOpenWithBadge: true,
             exists: status !== 'missing',
             open:
               assetImports === undefined

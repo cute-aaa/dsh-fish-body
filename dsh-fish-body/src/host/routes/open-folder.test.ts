@@ -5,7 +5,7 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
@@ -19,6 +19,7 @@ let dir = '';
 let soundDir = '';
 let skinDir = '';
 let animationDir = '';
+const displayOf = (rel: string): string => '$DSH_HOME/' + basename(dir) + '/' + rel;
 /** 被真正打开的目录（按调用顺序）。 */
 const opened: string[] = [];
 
@@ -47,7 +48,10 @@ const deps = (entry = 'main', pet: Record<string, unknown> = { model: 'beiluoye'
       poolSkinName: 'beiluoye',
       poolWebmDir: join(dir, 'skin', 'webm'),
     }),
-    openDir: (path: string) => opened.push(path),
+    openDir: async (path: string) => {
+      opened.push(path);
+      return { ok: true as const };
+    },
     // 全局类别（pool-root / animations / memes / root / config / data / cache / runtime / pets / assets）
     // 直接取数据根的路径表，池根随配置单独传。
     paths: userPaths(dir),
@@ -114,19 +118,65 @@ describe('handleOpenFolderRoutes', () => {
     opened.length = 0;
     const result = await call('?pet=main&which=sound');
     assert.ok(result !== undefined && result.kind === 'json');
-    assert.deepEqual(result.obj, { ok: true, which: 'sound', path: soundDir });
+    assert.deepEqual(result.obj, {
+      ok: true,
+      which: 'sound',
+      path: soundDir,
+      displayPath: displayOf('main-sound'),
+    });
     assert.deepEqual(opened, [soundDir]);
+  });
+
+  test('原生 Helper 成功时不再调用平台命令；明确失败时原样回 ok:false', async () => {
+    opened.length = 0;
+    const base = deps() as unknown as Record<string, unknown>;
+    const native = {
+      ...base,
+      nativeOpener: async () => ({ kind: 'opened' as const }),
+    } as unknown as PetRouteDeps;
+    const rest = 'open-folder';
+    const first = await handleOpenFolderRoutes(native, {
+      url: new URL('http://localhost/' + rest + '?pet=main&which=sound'),
+      rest,
+      method: 'POST',
+    });
+    assert.ok(first !== undefined && first.kind === 'json');
+    assert.equal((first.obj as { ok: boolean }).ok, true);
+    assert.deepEqual(opened, [], '原生成功不应重复拉起平台命令');
+
+    const failedDeps = {
+      ...base,
+      nativeOpener: async () => ({ kind: 'failed' as const, message: '没有图形会话' }),
+    } as unknown as PetRouteDeps;
+    const failed = await handleOpenFolderRoutes(failedDeps, {
+      url: new URL('http://localhost/' + rest + '?pet=main&which=sound'),
+      rest,
+      method: 'POST',
+    });
+    assert.ok(failed !== undefined && failed.kind === 'json');
+    const body = failed.obj as { ok: boolean; reason: string; message: string; displayPath: string };
+    assert.equal(body.ok, false);
+    assert.equal(body.reason, 'unsupported');
+    assert.equal(body.message, '没有图形会话');
+    assert.equal(body.displayPath, displayOf('main-sound'));
   });
 
   test('目录不存在：not-found，不打开任何东西', async () => {
     opened.length = 0;
     const result = await call('?pet=main&which=skin');
     assert.ok(result !== undefined && result.kind === 'json');
-    const obj = result.obj as { ok: boolean; reason: string; message: string; path: string };
+    const obj = result.obj as {
+      ok: boolean;
+      reason: string;
+      message: string;
+      path: string;
+      displayPath: string;
+    };
     assert.equal(obj.ok, false);
     assert.equal(obj.reason, 'not-found');
     assert.match(obj.message, /main-skin/, '说明里要带上算出来的路径');
     assert.equal(obj.path, join(skinDir, 'beiluoye'), '失败体也要带出路径，设置页的气泡才知道建哪个');
+    assert.equal(obj.displayPath, displayOf('main-skin/beiluoye'));
     assert.deepEqual(opened, []);
   });
 
@@ -134,15 +184,29 @@ describe('handleOpenFolderRoutes', () => {
     opened.length = 0;
     const result = await call('?pet=main&which=skin&create=1');
     assert.ok(result !== undefined && result.kind === 'json');
-    const obj = result.obj as { ok: boolean; which: string; path: string; created: boolean };
+    const obj = result.obj as {
+      ok: boolean;
+      which: string;
+      path: string;
+      displayPath: string;
+      created: boolean;
+    };
     assert.equal(obj.ok, true);
     assert.equal(obj.which, 'skin');
     assert.equal(obj.created, true);
     assert.equal(obj.path, join(skinDir, 'beiluoye'));
+    assert.equal(obj.displayPath, displayOf('main-skin/beiluoye'));
     assert.deepEqual(opened, [join(skinDir, 'beiluoye')], '建完要真的打开');
     const again = await call('?pet=main&which=skin');
     assert.ok(again !== undefined && again.kind === 'json', '再点一次应该直接打开，不再问创建');
     assert.equal((again.obj as { ok: boolean }).ok, true);
+    const existingWithCreate = await call('?pet=main&which=skin&create=1');
+    assert.ok(existingWithCreate !== undefined && existingWithCreate.kind === 'json');
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(existingWithCreate.obj as object, 'created'),
+      false,
+      '目录已存在时即使带 create=1，也不能虚报 created',
+    );
   });
 
   test('which 非法 / 方法不对 / 未知宠物：各自回对应 reason', async () => {
@@ -206,10 +270,11 @@ describe('资源池目录（which=pool-*）', () => {
       renderer: 'layered',
     });
     assert.ok(result !== undefined && result.kind === 'json');
-    const obj = result.obj as { ok: boolean; path: string; created: boolean };
+    const obj = result.obj as { ok: boolean; path: string; displayPath: string; created: boolean };
     assert.equal(obj.ok, true);
     assert.equal(obj.created, true);
     assert.equal(obj.path, poolLayered);
+    assert.equal(obj.displayPath, displayOf('skin/layered/beiluoye'));
     assert.deepEqual(opened, [poolLayered]);
   });
 
@@ -279,11 +344,18 @@ describe('全局目录（which=pool-root / animations / memes / user-root）', (
     opened.length = 0;
     const result = await callGlobal('memes', true);
     assert.ok(result !== undefined && result.kind === 'json');
-    const obj = result.obj as { ok: boolean; which: string; path: string; created: boolean };
+    const obj = result.obj as {
+      ok: boolean;
+      which: string;
+      path: string;
+      displayPath: string;
+      created: boolean;
+    };
     assert.equal(obj.ok, true);
     assert.equal(obj.which, 'memes');
     assert.equal(obj.created, true);
     assert.equal(obj.path, userPaths(dir).memesDir);
+    assert.equal(obj.displayPath, displayOf('assets/memes'));
     assert.deepEqual(opened, [userPaths(dir).memesDir]);
   });
 

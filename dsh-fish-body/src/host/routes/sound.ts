@@ -8,6 +8,7 @@
  */
 import { isValidPetId, RENDERER_SET } from '../config.ts';
 import { warnOnce } from '../config/constants.ts';
+import { PACKAGE_ROOT } from '../paths.ts';
 import { buildSfxIndex } from '../sfx/index-build.ts';
 import { sfxPathsOf } from '../sfx/paths.ts';
 import { isValidModelPath, readSfxSources, skinIdOfModel } from '../sfx/scan.ts';
@@ -40,7 +41,15 @@ export async function handleSoundRoutes(deps: PetRouteDeps, input: RouteInput): 
     sources,
     warn: (message) => warnOnce('sfx:' + assetRoot + ':' + model + ':' + message, message),
   });
-  const landed = sfxPathsOf({ dirs, index, model: skinIdOfModel(model), renderer, userRoot: deps.userRoot });
+  const landed = sfxPathsOf({
+    dirs,
+    index,
+    model: skinIdOfModel(model),
+    renderer,
+    userRoot: deps.userRoot,
+    ...(deps.dshHome === undefined ? {} : { dshHome: deps.dshHome }),
+    packageRoot: PACKAGE_ROOT,
+  });
   return okResult({
     ok: true,
     assetRoot,

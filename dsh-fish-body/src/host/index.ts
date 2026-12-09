@@ -23,7 +23,6 @@ import { createDownloadReport } from './plugin/download-report.ts';
 import { createWorkStatusBridge } from './plugin/work-status-bridge.ts';
 import { createSessionFishBridge, registerSessionFish } from './plugin/session-fish.ts';
 import { registerTodoReminders } from './plugin/todo-reminders.ts';
-import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { registerPersonaSync } from './plugin/persona-sync.ts';
 import { createMemoryController, memorySelectionOf, type MemoryController } from './memory/controller.ts';
 import { createIntegrationsController } from './integrations/controller.ts';
@@ -41,7 +40,9 @@ import {
   cloudConfigured,
   cloudSettingsOf,
 } from './voice/cloud/provider.ts';
-import { gsvSettingsOf } from './voice/gsv/settings.ts';
+import { gsvDefaultVoicesDir, gsvSettingsOf } from './voice/gsv/settings.ts';
+import { PACKAGE_ROOT } from './paths.ts';
+import { displayPath } from './path-display.ts';
 import { providerConfigPath, readProviderConfig, readProviderValues } from './voice/gsv/store.ts';
 import { registerVoiceProvider } from './voice/registry.ts';
 import { TodoStore } from './todo/store.ts';
@@ -58,6 +59,7 @@ export function apply(ctx: any): void {
   const setup = createHostSetup(ctx);
   const {
     userRoot,
+    dshHome,
     paths,
     log,
     configPaths,
@@ -72,10 +74,13 @@ export function apply(ctx: any): void {
     EXTERNAL_WORK_SESSION,
     nextExternalWorkSeq,
   } = setup;
+  const voicePathRoots = { dshHome, dataRoot: userRoot, packageRoot: PACKAGE_ROOT };
   // 本地 GSV（GPT-SoVITS api_v2）：配置在 `<userRoot>/config/voice-providers.json`（路由 /voice/provider-voice 写它）。
   // 注册后即成为回退链的第一环；服务没起或没配时 availability 为假，链自动落到内置 edge，不报错也不静默。
   const gsv = createGsvProvider({
-    settings: () => gsvSettingsOf(readProviderConfig(providerConfigPath(userRoot))),
+    settings: () => gsvSettingsOf(readProviderConfig(providerConfigPath(userRoot)), voicePathRoots),
+    defaultVoicesDir: gsvDefaultVoicesDir(voicePathRoots),
+    displayPath: (path) => displayPath(path, voicePathRoots),
     log,
   });
   const unregisterGsv = registerVoiceProvider(gsv);
@@ -218,7 +223,6 @@ export function apply(ctx: any): void {
   });
   const { startHelper, stopHelper, markDisposed } = desktopHelper;
 
-  const dshHome = resolveDshHome();
   const integrationRoots = [userRoot, dshHome];
   const memoryRef: { current: MemoryController | undefined } = { current: undefined };
   const integrationsController = createIntegrationsController({

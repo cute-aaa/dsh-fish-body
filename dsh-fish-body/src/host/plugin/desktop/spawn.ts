@@ -6,12 +6,14 @@
  * @module dsh-fish-body/src/host/plugin/desktop/spawn
  */
 import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { ROUTE_SEGMENT } from '../../../shared/constants.ts';
 import { animSubdirFor, PACKAGE_ROOT } from '../../paths.ts';
 import type { DesktopHelperDeps } from './types.ts';
 import type { DesktopPets } from './pets.ts';
 import { toBridgeResponse } from './bridge-response.ts';
 import { createHelperDialog, type NativePicker } from '../../helper/dialog.ts';
+import { createHelperOpenPath, type NativeOpener } from '../../helper/open-path.ts';
 import {
   HelperProcess,
   clearRuntimePrompt,
@@ -74,6 +76,9 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
 
   let portWaitAttempts = 0;
 
+  /** 当前 Helper 实例的私有打开密钥：只经环境交给子进程，不落盘、不入日志。 */
+  let openPathToken = '';
+
   const inProcessHost = process.env.DSH_PET_IN_PROCESS === '1';
 
   const launchHelper = (electronPath: string | undefined): void => {
@@ -118,6 +123,7 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
     // 的签名 Cookie，其余请求一律 401，故传 origin 而不是另拼地址。令牌等价登录态：只经子进程环境变量
     // 递到 helper 内存，不落盘、不进日志。
     const siteUrl = ctx.connection.authenticatedUrl(origin);
+    openPathToken = randomBytes(32).toString('base64url');
     // 桌面渲染端也从同一份 handlePetRoute 拿成品配置（每只宠物一个局部小窗口；经管道，不走 HTTP——
     // DSH Desktop 2.0.3+ 会拦插件自拉进程的裸 HTTP 请求，浏览器访问闸门只放行带令牌的请求）
     const configUrl = `${origin}${ROUTE_SEGMENT}/config`;
@@ -136,6 +142,7 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
           DSH_PET_SCALE: '1',
           // 打开 bridge 协议：main.js 注册 dsh-pet-bridge scheme，把渲染端请求经管道转给宿主
           DSH_PET_BRIDGE: '1',
+          DSH_PET_OPEN_TOKEN: openPathToken,
           // 每只桌面宠物一个局部小窗口：透传宠物列表（[{id,size}]）
           DSH_PET_PETS: JSON.stringify(desktopPetList()),
         },
@@ -234,6 +241,7 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
     }
     helper?.stop(reason);
     helper = undefined;
+    openPathToken = '';
   };
 
   const stopHelperAndWait = async (reason: string): Promise<void> => {
@@ -243,6 +251,7 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
     }
     const old = helper;
     helper = undefined;
+    openPathToken = '';
     await old?.stopAndWait(reason);
   };
 
@@ -269,11 +278,29 @@ export function createDesktopSpawn(deps: DesktopSpawnInput) {
     return helperDialog(req);
   };
 
+  const helperOpenPath = createHelperOpenPath(
+    () => (helper && helper.isAlive() ? helper.callbackBase() : ''),
+    () => openPathToken,
+  );
+  const nativeOpener: NativeOpener = async (path) => {
+    if (!helper || !helper.isAlive() || helper.callbackBase() === '') return { kind: 'unavailable' };
+    return helperOpenPath(path);
+  };
+
   const markDisposed = (): void => {
     disposed = true;
   };
 
-  return { startHelper, stopHelper, stopHelperAndWait, markDisposed, assetRootFor, userRootFor, nativePicker };
+  return {
+    startHelper,
+    stopHelper,
+    stopHelperAndWait,
+    markDisposed,
+    assetRootFor,
+    userRootFor,
+    nativePicker,
+    nativeOpener,
+  };
 }
 
 /** DesktopSpawn的产出。 */

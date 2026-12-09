@@ -12,12 +12,66 @@
 import { switchableProviders, type VoiceProviderView } from '../../shared/voice-providers.ts';
 import type { SettingsRuntime } from './runtime.ts';
 import { fetchProviderConfig, postJson, readBooleanRecord, readStringRecord } from './voice-api.ts';
+import { publicPath, publicText } from './public-path.ts';
 
 /** 启动兜底：脚本存在但服务起不来时也要放开「启动」，否则只能刷新页面重试。 */
 const START_GUARD_MS = 90_000;
 
 /** 取错误文案；非 Error 也能落到一句可读的话。 */
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown): string => publicText(error instanceof Error ? error.message : String(error));
+
+/**
+ * 空配置用字段声明的真实默认值补齐；已有值永远优先。
+ *
+ * @param fields - 当前实现的声明式字段。
+ * @param values - 宿主回传的普通配置值。
+ * @returns 可直接放进表单草稿的键值。
+ */
+export function withFieldDefaults(
+  fields: VoiceProviderView['fields'],
+  values: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const out = { ...values };
+  for (const field of fields) {
+    if ((out[field.key] ?? '') === '' && (field.defaultValue ?? '') !== '') out[field.key] = field.defaultValue ?? '';
+  }
+  return out;
+}
+
+/** 把路径字段的持久化值改成可展示值；非路径字段原样保留。 */
+export function displayValuesOf(
+  fields: VoiceProviderView['fields'],
+  values: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const out = withFieldDefaults(fields, values);
+  for (const field of fields) {
+    if (field.isPath === true) out[field.key] = publicPath(out[field.key] ?? '');
+  }
+  return out;
+}
+
+/**
+ * 生成真正要提交的 patch。
+ *
+ * 路径字段在界面上只显示 `…/末两级`；用户没改它时必须回写原始值，不能把省略表达
+ * 当成新路径存进配置。其它字段照常提交当前草稿。
+ *
+ * @param patch - 当前表单草稿。
+ * @param shownBaseline - 上次从宿主读到的展示值。
+ * @param rawBaseline - 与展示值同键的真实持久化值。
+ * @returns 可直接交给 POST 的 patch。
+ */
+export function commitPatchOf(
+  patch: Readonly<Record<string, string>>,
+  shownBaseline: Readonly<Record<string, string>>,
+  rawBaseline: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    out[key] = shownBaseline[key] === value && rawBaseline[key] !== undefined ? rawBaseline[key] : value;
+  }
+  return out;
+}
 
 /** 按实现分桶的一份值。 */
 type ByProvider<T> = Readonly<Record<string, T>>;
@@ -115,6 +169,8 @@ export function useProviderForms(
   const [processBusy, setProcessBusy] = useState<ByProvider<boolean>>({});
   const [processMessages, setProcessMessages] = useState<ByProvider<string>>({});
   const [starting, setStarting] = useState<ByProvider<boolean>>({});
+  const [shownBaselines, setShownBaselines] = useState<ByProvider<Record<string, string>>>({});
+  const [rawBaselines, setRawBaselines] = useState<ByProvider<Record<string, string>>>({});
   // 已拉过配置的实现：探活每 30s 换一份新数组，不能每次重拉（会覆盖用户正在改的草稿）。
   const loaded = useRef<Set<string>>(new Set());
 
@@ -128,7 +184,11 @@ export function useProviderForms(
       loaded.current.add(form.id);
       void fetchProviderConfig(form.id).then((conf) => {
         if (conf === null) return;
-        setDrafts((current) => ({ ...current, [form.id]: conf.values }));
+        const shown = displayValuesOf(form.fields, conf.values);
+        const raw = withFieldDefaults(form.fields, conf.rawValues);
+        setDrafts((current) => ({ ...current, [form.id]: shown }));
+        setShownBaselines((current) => ({ ...current, [form.id]: shown }));
+        setRawBaselines((current) => ({ ...current, [form.id]: raw }));
         setSecrets((current) => ({ ...current, [form.id]: conf.secrets }));
       });
     }
@@ -164,18 +224,30 @@ export function useProviderForms(
     (providerId: string, patch: Readonly<Record<string, string>>, clear: readonly string[] = []): void => {
       setBusy((current) => ({ ...current, [providerId]: true }));
       setMessages((current) => ({ ...current, [providerId]: '' }));
-      const body = clear.length > 0 ? { provider: providerId, patch, clear } : { provider: providerId, patch };
+      const committed = commitPatchOf(patch, shownBaselines[providerId] ?? {}, rawBaselines[providerId] ?? {});
+      const body =
+        clear.length > 0
+          ? { provider: providerId, patch: committed, clear }
+          : { provider: providerId, patch: committed };
       void postJson('/voice/provider-config', body, '保存被拒')
         .then((result) => {
           const values = readStringRecord(result.values);
-          if (values !== null) setDrafts((current) => ({ ...current, [providerId]: values }));
+          const form = forms.find((item) => item.id === providerId);
+          if (form !== undefined && values !== null) {
+            const shown = displayValuesOf(form.fields, values);
+            const rawValues = readStringRecord(result.rawValues) ?? values;
+            const raw = withFieldDefaults(form.fields, rawValues);
+            setDrafts((current) => ({ ...current, [providerId]: shown }));
+            setShownBaselines((current) => ({ ...current, [providerId]: shown }));
+            setRawBaselines((current) => ({ ...current, [providerId]: raw }));
+          }
           setSecrets((current) => ({ ...current, [providerId]: readBooleanRecord(result.secrets) }));
           setMessages((current) => ({ ...current, [providerId]: t('voiceProviderSaved') }));
         })
         .catch((error: unknown) => setMessages((current) => ({ ...current, [providerId]: '!' + messageOf(error) })))
         .finally(() => setBusy((current) => ({ ...current, [providerId]: false })));
     },
-    [t],
+    [forms, rawBaselines, shownBaselines, t],
   );
 
   // 密钥没有「草稿」可言（值从不回传），所以清除只能立刻落盘；patch 给空对象表示不改普通项。

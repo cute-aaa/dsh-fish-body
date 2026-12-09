@@ -19,6 +19,9 @@ import { failResult, invalidJson, methodNotAllowed, okResult } from './result.ts
 import { voiceProviderOf, voiceProviderStatuses } from '../voice/registry.ts';
 import { providerConfigPath, readProviderConfig } from '../voice/gsv/store.ts';
 import { gsvSettingsOf } from '../voice/gsv/settings.ts';
+import { dirname } from 'node:path';
+import { PACKAGE_ROOT } from '../paths.ts';
+import { displayPath, redactPathText } from '../path-display.ts';
 import {
   applyVoicePacks,
   discoverWeightRoots,
@@ -125,23 +128,53 @@ async function handleVoicePack(deps: PetRouteDeps, input: RouteInput): Promise<R
     return failResult('bad-request', 'mode 只能是 weights、plan 或 apply');
   }
 
-  const settings = gsvSettingsOf(readProviderConfig(providerConfigPath(deps.userRoot)));
+  const pathRoots = {
+    dshHome: deps.dshHome ?? dirname(deps.userRoot),
+    dataRoot: deps.userRoot,
+    packageRoot: PACKAGE_ROOT,
+  };
+  const settings = gsvSettingsOf(readProviderConfig(providerConfigPath(deps.userRoot)), pathRoots);
   const roots = voicePackRootsOf(settings);
+  const publicMessage = (message: string, paths: readonly string[] = []): string =>
+    redactPathText(message, pathRoots, [roots.voicesDir, ...paths]);
 
   if (mode === 'weights') {
     try {
       const dirs = discoverWeightRoots(text(body.root));
       if (dirs.gptDirs.length === 0 && dirs.sovitsDirs.length === 0) {
-        return failResult('bad-request', dirs.notes.join('；') || '这个目录下没有权重文件');
+        return failResult(
+          'bad-request',
+          publicMessage(dirs.notes.join('；'), [text(body.root), dirs.root]) || '这个目录下没有权重文件',
+        );
       }
       const scan = proposeImports(dirs, settings);
       if (scan.candidates.length === 0) {
-        return failResult('bad-request', scan.notes.join('；') || '没有配对出可导入的音色');
+        return failResult('bad-request', publicMessage(scan.notes.join('；'), [scan.root]) || '没有配对出可导入的音色');
       }
-      return okResult({ ok: true, mode, scan, providers: voiceProviderStatuses() });
+      return okResult({
+        ok: true,
+        mode,
+        scan: {
+          ...scan,
+          notes: scan.notes.map((note) => publicMessage(note, [scan.root])),
+          candidates: scan.candidates.map((candidate) => ({
+            ...candidate,
+            warnings: candidate.warnings.map((warning) =>
+              publicMessage(warning, [candidate.gptPath ?? '', candidate.sovitsPath ?? '']),
+            ),
+          })),
+          displayRoot: displayPath(scan.root, pathRoots),
+          displayVoicesDir: displayPath(scan.voicesDir, pathRoots),
+        },
+        providers: voiceProviderStatuses(),
+      });
     } catch (error) {
-      if (error instanceof VoicePackError) return failResult('bad-request', error.message);
-      return failResult('generate-error', error instanceof Error ? error.message : String(error));
+      if (error instanceof VoicePackError)
+        return failResult('bad-request', publicMessage(error.message, [text(body.root)]));
+      return failResult(
+        'generate-error',
+        publicMessage(error instanceof Error ? error.message : String(error), [text(body.root)]),
+      );
     }
   }
 
@@ -156,10 +189,21 @@ async function handleVoicePack(deps: PetRouteDeps, input: RouteInput): Promise<R
         previews.push(previewVoicePack(item, roots));
       } catch (error) {
         if (!(error instanceof VoicePackError)) {
-          return failResult('generate-error', error instanceof Error ? error.message : String(error));
+          return failResult(
+            'generate-error',
+            publicMessage(error instanceof Error ? error.message : String(error), [
+              item.weightPath,
+              item.counterpartPath,
+              item.refAudioPath,
+            ]),
+          );
         }
         const id = item.id.trim();
-        errors.push({ index, ...(id === '' ? {} : { id }), message: error.message });
+        errors.push({
+          index,
+          ...(id === '' ? {} : { id }),
+          message: publicMessage(error.message, [item.weightPath, item.counterpartPath, item.refAudioPath]),
+        });
         previews.push(null);
       }
     }
@@ -168,28 +212,41 @@ async function handleVoicePack(deps: PetRouteDeps, input: RouteInput): Promise<R
 
   try {
     const batch = await applyVoicePacks(parsed.value, roots);
+    const itemPaths = parsed.value.flatMap((item) => [item.weightPath, item.counterpartPath, item.refAudioPath]);
     // 新音色立刻生效：不让菜单等 15s 的扫描软过期。
     await voiceProviderOf('gsv')?.rescan?.();
     return okResult({
       ok: true,
       mode,
-      results: batch.results,
-      errors: batch.errors,
+      results: batch.results.map((result) =>
+        result === undefined
+          ? undefined
+          : {
+              ...result,
+              notes: (result.notes ?? []).map((note) => publicMessage(note, itemPaths)),
+            },
+      ),
+      errors: batch.errors.map((error) => ({ ...error, message: publicMessage(error.message, itemPaths) })),
       providers: voiceProviderStatuses(),
     });
   } catch (error) {
-    if (error instanceof VoicePackError) return failResult('bad-request', error.message);
-    return failResult('generate-error', error instanceof Error ? error.message : String(error));
+    const itemPaths = parsed.value.flatMap((item) => [item.weightPath, item.counterpartPath, item.refAudioPath]);
+    if (error instanceof VoicePackError) return failResult('bad-request', publicMessage(error.message, itemPaths));
+    return failResult(
+      'generate-error',
+      publicMessage(error instanceof Error ? error.message : String(error), itemPaths),
+    );
   }
 }
 
 /**
  * 处理 `voice/text-lines`：读文本文件，返回可选行（`.list` 取第 4 列）。
  *
+ * @param deps - 路由依赖；用于识别并脱敏用户数据根。
  * @param input - 路由输入（`{ path, max? }`）。
  * @returns 应答；方法不对回 405。
  */
-async function handleTextLines(input: RouteInput): Promise<RouteResult> {
+async function handleTextLines(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult> {
   if (input.method !== 'POST') return methodNotAllowed();
   let parsed: { path?: unknown; max?: unknown };
   try {
@@ -203,11 +260,21 @@ async function handleTextLines(input: RouteInput): Promise<RouteResult> {
     typeof parsed.max === 'number' && Number.isFinite(parsed.max)
       ? Math.min(500, Math.max(1, Math.trunc(parsed.max)))
       : undefined;
+  const pathRoots = {
+    dshHome: deps.dshHome ?? dirname(deps.userRoot),
+    dataRoot: deps.userRoot,
+    packageRoot: PACKAGE_ROOT,
+  };
   try {
     return okResult({ ok: true, lines: readTextLines(path, max) });
   } catch (error) {
-    if (error instanceof VoicePackError) return failResult('bad-request', error.message);
-    return failResult('generate-error', error instanceof Error ? error.message : String(error));
+    if (error instanceof VoicePackError) {
+      return failResult('bad-request', redactPathText(error.message, pathRoots, [path]));
+    }
+    return failResult(
+      'generate-error',
+      redactPathText(error instanceof Error ? error.message : String(error), pathRoots, [path]),
+    );
   }
 }
 
@@ -219,6 +286,6 @@ async function handleTextLines(input: RouteInput): Promise<RouteResult> {
  */
 export async function handleVoicePackRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   if (input.rest === 'voice/voice-pack') return handleVoicePack(deps, input);
-  if (input.rest === 'voice/text-lines') return handleTextLines(input);
+  if (input.rest === 'voice/text-lines') return handleTextLines(deps, input);
   return undefined;
 }

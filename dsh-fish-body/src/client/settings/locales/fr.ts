@@ -397,7 +397,7 @@ export const fr: Record<Key, string> = {
   voiceImportTitle: 'Importer des voix',
   voiceImportPickRoot: 'Choisir le dossier des poids…',
   voiceImportRepick: 'Choisir un autre dossier…',
-  voiceImportRootPlaceholder: 'Dossier des poids (chemin collable), ex. D:/AI/AI-Voice/GPT-SoVITS-v5',
+  voiceImportRootPlaceholder: 'Dossier des poids (chemin collable)',
   voiceImportRootLoad: 'Lire',
   voiceImportRootEmpty: "Indiquez d'abord le chemin du dossier des poids",
   voiceImportPickUnsupported:
@@ -422,10 +422,17 @@ export const fr: Record<Key, string> = {
   voiceImportClearRefAudio: "Effacer l'audio de référence",
   voiceImportClearRefText: 'Effacer le texte de référence',
   voiceImportTextPlaceholder: 'la phrase prononcée dans la référence ; vide = zero-shot',
-  voiceImportPickLine: 'Choisir une ligne…',
+  voiceImportPickLine: 'Choisir un fichier texte…',
   voiceImportLinesTitle: 'Choisir une ligne dans un fichier texte',
   voiceImportLinesEmpty: 'Aucune ligne utilisable dans ce fichier',
   voiceImportLinesFailed: 'Lecture du fichier texte impossible',
+  voiceImportTextTooLong:
+    'Le texte de référence dépasse {max} caractères ; gardez seulement le passage correspondant à l’audio',
+  voiceImportCrossDrive:
+    'Les poids et le dossier des voix sont sur des lecteurs différents : le lien matériel est impossible, utilisez une copie',
+  voiceImportBlockedScan: 'Choisissez et lisez d’abord un dossier de poids',
+  voiceImportBlockedSelection: 'Sélectionnez au moins une voix',
+  voiceImportBlockedMissingRef: 'Les voix sélectionnées n’ont pas encore d’audio de référence',
   voiceImportLinesCapped:
     'Affichage des {shown} premières lignes (max. {limit} par liste ; le fichier peut en contenir davantage)',
   voiceImportSelectAll: 'Tout sélectionner',

@@ -397,7 +397,7 @@ export const es: Record<Key, string> = {
   voiceImportTitle: 'Importar voces',
   voiceImportPickRoot: 'Elegir carpeta de pesos…',
   voiceImportRepick: 'Elegir otra carpeta…',
-  voiceImportRootPlaceholder: 'Carpeta de pesos (puedes pegar la ruta), p. ej. D:/AI/AI-Voice/GPT-SoVITS-v5',
+  voiceImportRootPlaceholder: 'Carpeta de pesos (puedes pegar la ruta)',
   voiceImportRootLoad: 'Leer',
   voiceImportRootEmpty: 'Primero escribe la ruta de la carpeta de pesos',
   voiceImportPickUnsupported: 'El diálogo del sistema no se abrió: pega la ruta arriba y pulsa «Leer»',
@@ -421,10 +421,17 @@ export const es: Record<Key, string> = {
   voiceImportClearRefAudio: 'Borrar audio de referencia',
   voiceImportClearRefText: 'Borrar texto de referencia',
   voiceImportTextPlaceholder: 'la frase del audio de referencia; vacío = zero-shot',
-  voiceImportPickLine: 'Elegir una línea…',
+  voiceImportPickLine: 'Elegir archivo de texto…',
   voiceImportLinesTitle: 'Elige una línea de un archivo de texto',
   voiceImportLinesEmpty: 'No hay líneas utilizables en ese archivo',
   voiceImportLinesFailed: 'No se pudo leer el archivo de texto',
+  voiceImportTextTooLong:
+    'El texto de referencia supera {max} caracteres; conserva solo el fragmento correspondiente al audio',
+  voiceImportCrossDrive:
+    'Los pesos y la carpeta de voces están en unidades distintas: no se puede crear un enlace duro, usa una copia',
+  voiceImportBlockedScan: 'Primero elige y lee una carpeta de pesos',
+  voiceImportBlockedSelection: 'Selecciona al menos una voz',
+  voiceImportBlockedMissingRef: 'Las voces seleccionadas aún necesitan audio de referencia',
   voiceImportLinesCapped:
     'Se muestran las {shown} primeras líneas (máx. {limit} por lista; el archivo puede tener más)',
   voiceImportSelectAll: 'Seleccionar todo',

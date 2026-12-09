@@ -84,8 +84,10 @@ const layout: MetaNode[] = [
 
 const meta: ConfigMeta = {
   root: 'D:/u/fish-body',
+  rootDisplay: '$DSH_HOME/fish-body',
   rootSource: 'default',
   skin: 'D:/u/fish-body/skin',
+  skinDisplay: '$DSH_HOME/fish-body/skin',
   layout,
   readonly: [{ ...node('pkg.config', 'config.jsonc', 0, { kind: 'pkg' }), path: 'D:/pkg/assets/config.jsonc' }],
   runtime: {
@@ -201,8 +203,8 @@ describe('fs-card —— 一张卡讲完文件在哪', () => {
     const texts = flatten(tree)
       .map((item) => item.props?.children)
       .filter((value): value is string => typeof value === 'string');
-    assert.ok(texts.includes('D:/u/fish-body'), '数据根绝对路径要显示');
-    assert.ok(texts.includes('D:/u/fish-body/skin'), '皮肤目录绝对路径要显示');
+    assert.ok(texts.includes('$DSH_HOME/fish-body'), '数据根显示稳定别名');
+    assert.ok(texts.includes('$DSH_HOME/fish-body/skin'), '皮肤目录显示稳定别名');
     const changes = allByClass(tree, 'dsh-pet-cfg__btn').filter((item) => item.props.children === '更改位置…');
     assert.equal(changes.length, 2, '两处位置各一个「更改位置」');
   });
@@ -247,10 +249,10 @@ describe('fs-card —— 一张卡讲完文件在哪', () => {
     assert.match(String(fallback?.props.children), /--profile <profile>/);
   });
 
-  test('卸载步骤里带出数据根绝对路径', () => {
+  test('卸载步骤里带出数据根别名', () => {
     const tree = make(true)(props());
     const notes = allByClass(tree, 'dsh-pet-cfg__note').map((item) => String(item.props.children));
-    assert.ok(notes.some((text) => text.includes('D:/u/fish-body')));
+    assert.ok(notes.some((text) => text.includes('$DSH_HOME/fish-body')));
   });
 
   test('老宿主给的 meta 缺字段时按空树渲染，不把设置页带崩', () => {
@@ -258,5 +260,22 @@ describe('fs-card —— 一张卡讲完文件在哪', () => {
     const tree = make(true)(props(legacy));
     assert.equal(allByClass(tree, 'dsh-pet-cfg__treeRow').length, 0);
     assert.ok(byClass(tree, 'dsh-pet-cfg__foldToggle'), '标题行仍在');
+  });
+
+  test('旧宿主缺 display 字段：当前位置也只显示末两级', () => {
+    const tree = make(true)(
+      props({
+        ...meta,
+        rootDisplay: undefined,
+        skinDisplay: undefined,
+      }),
+    );
+    const texts = flatten(tree)
+      .map((item) => item.props?.children)
+      .filter((value): value is string => typeof value === 'string')
+      .join('\n');
+    assert.doesNotMatch(texts, /D:[/\\]/);
+    assert.match(texts, /…\/u\/fish-body/);
+    assert.match(texts, /…\/fish-body\/skin/);
   });
 });

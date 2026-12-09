@@ -25,6 +25,8 @@ import { setPetModel } from './model.ts';
 import { setPetSize } from './size.ts';
 import { setPetClickThrough } from './click-through.ts';
 import { savePetLayer } from './entry.ts';
+import { dirname } from 'node:path';
+import { displayPath } from '../../path-display.ts';
 
 /** 内容配置领域：未命中返回 undefined，命中返回应答。 */
 export async function handleConfigRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
@@ -70,16 +72,24 @@ function getMeta(deps: PetRouteDeps): RouteResult {
   const paths = pathsOf(deps);
   const pool = typeof deps.poolRoot === 'function' ? deps.poolRoot() : paths.poolDir;
   const withPool = paths.poolDir === pool ? paths : { ...paths, poolDir: pool };
+  const aliases = {
+    dshHome: deps.dshHome ?? dirname(paths.root),
+    dataRoot: paths.root,
+    packageRoot: PACKAGE_ROOT,
+  };
+  const shown = (path: string): string => displayPath(path, aliases);
   const rootSource = (deps as { rootSource?: 'default' | 'pointer' | 'env' }).rootSource ?? 'default';
   return okResult({
     // 数据根与它的树：设置页那张卡的全部内容。
     root: paths.root,
+    rootDisplay: shown(paths.root),
     // 数据根是默认位置还是用户自己指的（卡片上要如实说明，不然「改了没生效」没法解释）。
     rootSource,
     // 用户皮肤目录：可以指到数据根之外，所以单独给一份（树上也会出现在根外）。
     skin: paths.skinsDir,
-    layout: layoutNodes({ paths: withPool }),
-    readonly: readonlyNodes(),
+    skinDisplay: shown(paths.skinsDir),
+    layout: layoutNodes({ paths: withPool, aliases }),
+    readonly: readonlyNodes(aliases),
     // 运行时（Electron）：有没有装、什么版本、是不是自定义目录。
     runtime: electronRuntimeStatus(),
     // 兼容字段（老前端与只读脚本还在读）：路径本身不重复出现在新卡片里。
@@ -93,5 +103,6 @@ function getMeta(deps: PetRouteDeps): RouteResult {
     // profile 名（拼卸载命令 dsh plugin --profile <名> remove dsh-fish-body；反推不出时为空串）
     profile: profileNameFrom(PACKAGE_ROOT) ?? '',
     package: PACKAGE_ROOT,
+    packageDisplay: shown(PACKAGE_ROOT),
   });
 }

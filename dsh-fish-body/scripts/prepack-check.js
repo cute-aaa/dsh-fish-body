@@ -129,6 +129,29 @@ else if (!Array.isArray(pkg.files) || !pkg.files.includes(webmSource))
   fail(`package.json files must include ${webmSource}`);
 else ok(`bundled asset source ${webmSource}`);
 
+// 核心动画清单是运行期默认值与发布 files 的共同真源：清单声明了却没进包，会让默认皮肤/动作静默 404。
+const coreAnims = JSON.parse(readFileSync(join(ROOT, 'assets', 'core-anims.json'), 'utf8')).core;
+const coreAnimNames = Array.isArray(coreAnims) ? coreAnims.filter((name) => typeof name === 'string') : [];
+if (coreAnimNames.length === 0) fail('assets/core-anims.json core is empty');
+for (const name of coreAnimNames) {
+  const file = `assets/webm/${name}.webm`;
+  if (!existsSync(join(ROOT, file))) fail(`missing bundled core animation ${file}`);
+  else if (!Array.isArray(pkg.files) || !pkg.files.includes(file)) fail(`package.json files must include ${file}`);
+}
+const sessionFishDefault = 'assets/webm/写代码.webm';
+if (!coreAnimNames.includes('写代码')) fail('assets/core-anims.json must include 写代码 (session-fish default)');
+else if (!existsSync(join(ROOT, sessionFishDefault))) fail(`missing session-fish default skin ${sessionFishDefault}`);
+else if (!Array.isArray(pkg.files) || !pkg.files.includes(sessionFishDefault))
+  fail(`package.json files must include ${sessionFishDefault} (session-fish default would 404)`);
+else ok(`bundled core animations aligned (${coreAnimNames.length}, including session-fish default)`);
+const defaultConfig = JSON.parse(stripJsonc(readFileSync(join(ROOT, 'assets', 'config.jsonc'), 'utf8')));
+const defaultMain = Array.isArray(defaultConfig.pets)
+  ? defaultConfig.pets.find((pet) => pet?.id === 'main')
+  : undefined;
+if (defaultMain?.sizes?.layered !== 325)
+  fail(`assets/config.jsonc main pet sizes.layered must be 325, got ${String(defaultMain?.sizes?.layered)}`);
+else ok('built-in main pet layered width is 325');
+
 // Dymon 手写体是默认字体的实际文件；缺 OTF 会静默回退系统字体，缺 OFL 则失去再分发依据。
 const bundledFonts = ['assets/fonts/Dymon-ShouXieTi.otf', 'assets/fonts/OFL-1.1.txt', 'assets/fonts/SOURCE.md'];
 for (const file of bundledFonts) {

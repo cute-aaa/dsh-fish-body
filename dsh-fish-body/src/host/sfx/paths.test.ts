@@ -65,8 +65,11 @@ describe('sfxPathsOf —— 命中路径', () => {
       model: 'character1',
       renderer: 'layered',
       userRoot,
+      dshHome: userRoot,
+      packageRoot: join(userRoot, 'pkg'),
     });
     assert.equal(landed.paths.click, file);
+    assert.equal(landed.displayPaths.click, '$DSH_HOME/skin/layered/character1/character1-click.wav');
     assert.equal(landed.suggestions.click, undefined, '已经在池里了，不必再提示');
   });
 
@@ -77,11 +80,13 @@ describe('sfxPathsOf —— 命中路径', () => {
       model: 'character1',
       renderer: 'layered',
       userRoot,
+      dshHome: userRoot,
+      packageRoot: join(userRoot, 'pkg'),
     });
     assert.equal(landed.paths.click, undefined);
     assert.deepEqual(landed.suggestions.click, {
       absolute: join(poolRoot, 'layered', 'character1', 'character1-click.wav'),
-      relative: 'skin/layered/character1/character1-click.wav',
+      relative: '$DSH_HOME/skin/layered/character1/character1-click.wav',
       which: 'pool-layered',
     });
   });
@@ -138,7 +143,66 @@ describe('sfxPathsOf —— 命中路径', () => {
       model: 'character1',
       renderer: 'layered',
       userRoot,
+      dshHome: userRoot,
+      packageRoot: join(userRoot, 'pkg'),
     });
     assert.equal(landed.hookPaths.ding, file);
+    assert.equal(landed.hookDisplayPaths.ding, '$DSH_HOME/skin/sound/hook-ding.wav');
+  });
+
+  test('自定义外部素材根不在别名范围时，展示路径也不带绝对前缀', () => {
+    const external = mkdtempSync(join(tmpdir(), 'fish-external-'));
+    const file = join(external, 'click.wav');
+    put(file);
+    try {
+      const dirs: SfxDirs = {
+        animationDirs: [],
+        packageSoundDir: join(userRoot, 'pkg-sound'),
+        soundDir: external,
+      };
+      const landed = sfxPathsOf({
+        dirs,
+        index: index({ events: { click: 'click.wav' }, origin: { click: 'sound' } }),
+        model: '',
+        renderer: 'layered',
+        userRoot,
+        dshHome: userRoot,
+        packageRoot: join(userRoot, 'pkg'),
+      });
+      assert.equal(landed.paths.click, file);
+      assert.equal(landed.displayPaths.click?.includes(external), false);
+      assert.match(landed.displayPaths.click ?? '', /^…\//);
+    } finally {
+      rmSync(external, { recursive: true, force: true });
+    }
+  });
+
+  test('外部池根的“建议放这里”也只显示末两级', () => {
+    const external = mkdtempSync(join(tmpdir(), 'fish-external-pool-'));
+    try {
+      const landed = sfxPathsOf({
+        dirs: {
+          animationDirs: [],
+          packageSoundDir: join(userRoot, 'pkg-sound'),
+          poolGlobalSoundDir: join(external, 'sound'),
+          poolRendererSoundDir: join(external, 'layered', 'sound'),
+          poolSkinDir: join(external, 'layered', 'character1'),
+          poolSkinLayerDir: join(external, 'layered'),
+          poolSkinName: 'character1',
+          poolSkinStructures: ['xxx'],
+        },
+        index: index({ events: { click: 'click-duck.wav' }, origin: { click: 'package-default' } }),
+        model: 'character1',
+        renderer: 'layered',
+        userRoot,
+        dshHome: userRoot,
+        packageRoot: join(userRoot, 'pkg'),
+      });
+      assert.equal(landed.suggestions.click?.absolute.startsWith(external), true);
+      assert.equal(landed.suggestions.click?.relative.includes(external), false);
+      assert.match(landed.suggestions.click?.relative ?? '', /^…\/character1\/character1-click\.wav$/);
+    } finally {
+      rmSync(external, { recursive: true, force: true });
+    }
   });
 });

@@ -273,13 +273,15 @@ export function rendererActionTree(groups: readonly RendererActionGroup[], reset
  * @param renderer - 当前渲染方式（缺省 webm）。
  * @param animations - 该宠物的动画池（只有 webm 分支读它）。
  * @param groups - 渲染器声明的动作组（只有 layered / live2d 分支读它）。
+ * @param available - 实际拥有素材的 webm 动画名；缺省时保留配置菜单。
  * @returns 菜单节点数组，可直接拼进右键树。
  */
 export function actionMenuTree(
   renderer: RendererKind | undefined,
   animations: Animations,
   groups: readonly RendererActionGroup[],
+  available?: readonly string[],
 ): MenuNode[] {
   if (renderer === 'live2d') return rendererActionTree(groups, MOTION_RESET);
-  return renderer === 'layered' ? rendererActionTree(groups) : buildMenuTree(animations);
+  return renderer === 'layered' ? rendererActionTree(groups) : buildMenuTree(animations, available);
 }

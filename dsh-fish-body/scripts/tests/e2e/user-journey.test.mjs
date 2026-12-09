@@ -174,6 +174,18 @@ test('用户旅程：配置、soul、memory、资源包、皮肤/音效导入都
   assert.equal(config.status, 200);
   assert.notEqual(config.body.ok, false, '构建产物应能读到包内默认配置');
 
+  const fishSkins = await api('/session-fish/skins');
+  assert.equal(fishSkins.status, 200);
+  assert.equal(fishSkins.body.defaultSkin, '写代码.webm');
+  assert.ok(
+    fishSkins.body.items.some((item) => item.id === '写代码.webm' && item.source === 'pack' && item.kind === 'video'),
+    '默认会话鱼皮肤必须随发布包安装，不能只有 defaultSkin 字符串而没有素材',
+  );
+
+  const animations = await api('/animations?pet=main');
+  assert.equal(animations.body.ok, true);
+  assert.ok(animations.body.names.includes('待机呼吸休闲'), '实际存在的核心动画要进入右键动作清单');
+
   const fontResponse = await fetch(base + ROUTE + '/font/Dymon-ShouXieTi.otf', {
     headers: { 'x-dsh-pet-token': token },
   });

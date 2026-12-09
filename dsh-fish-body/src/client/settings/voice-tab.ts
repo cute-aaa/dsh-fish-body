@@ -102,8 +102,10 @@ export function makeVoiceTab(rt: SettingsRuntime): FunctionComponent<VoiceTabPro
                 t('voiceProviderTitle'),
                 forms.map((form) => {
                   const state = voice.formState(form.id);
+                  const isCloud = form.id === 'cloud';
                   return h(VoiceProviderCard, {
                     key: form.id,
+                    id: form.id,
                     busy: state.busy,
                     name: form.name,
                     available: form.available,
@@ -127,6 +129,8 @@ export function makeVoiceTab(rt: SettingsRuntime): FunctionComponent<VoiceTabPro
                     processMessage: state.processMessage,
                     onStart: () => voice.runProcess(form.id, 'start'),
                     onStop: () => voice.runProcess(form.id, 'stop'),
+                    collapsible: isCloud,
+                    defaultCollapsed: isCloud,
                     // 音色导入只服务 GSV：别的实现没有「音色包目录」这个概念。
                     // 扫描按钮同理——它清的是该实现的音色扫描缓存，重新同步目录里现有的音色。
                     beforeActions:

@@ -1,6 +1,6 @@
 /**
  * 「打开文件夹」的平台命令（src/host/open-folder.ts）：目录类别 → 目录由 routes 的测试覆盖，
- * 这里只管**交给谁打开**——Windows 走 ShellExecute（`rundll32 url.dll,FileProtocolHandler`），
+ * 这里只管**交给谁打开**——Windows 无 Helper 时直接拉起 `explorer.exe`，
  * macOS / Linux 用各自的「默认处理程序」入口。
  * 只算命令描述，不真的拉子进程（不弹窗口）。
  */
@@ -12,11 +12,12 @@ import { openCommandOf } from './open-folder.ts';
 describe('openCommandOf', () => {
   const target = 'D:\\NodeJs\\DSH_home\\dsh-pet\\skin\\layered\\feiyu-05';
 
-  test('Windows：交给 ShellExecute（rundll32 FileProtocolHandler），跟随默认文件管理器', () => {
+  test('Windows：兜底直接拉起 Explorer，避免 rundll32 假成功', () => {
     const spec = openCommandOf(target, 'win32');
     assert.ok(spec);
-    assert.equal(spec.command, 'rundll32.exe');
-    assert.deepEqual(spec.args, ['url.dll,FileProtocolHandler', target]);
+    assert.equal(spec.command, 'explorer.exe');
+    assert.deepEqual(spec.args, [target]);
+    assert.equal(spec.windowsHide, false);
   });
 
   test('Windows：不走 powershell Start-Process（隐藏 + detach 会把 SW_HIDE 传给目标窗口）', () => {

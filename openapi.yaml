@@ -863,6 +863,43 @@ paths:
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
 
+  /dsh-pet-7340/animations:
+    get:
+      tags: [Action]
+      operationId: listAnimations
+      summary: 列出实际可播放的动画名
+      description: |
+        返回该宠物 `animations` 配置与磁盘实际素材的交集，保持配置顺序。右键「动作」菜单在
+        成功取得本响应后只显示这些名字；请求失败时客户端保留完整配置菜单，避免一次探测故障
+        让整个动作层级消失。
+      parameters:
+        - $ref: "#/components/parameters/PetIdQuery"
+      responses:
+        "200":
+          description: |
+            成功回 `{ ok: true, petId, names }`。业务失败为 `ok: false`，`reason` 可能是
+            `pet-required`、`unknown-pet`、`generate-error`。
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [ok, petId, names]
+                    properties:
+                      ok:
+                        type: boolean
+                        const: true
+                      petId:
+                        type: string
+                      names:
+                        type: array
+                        items:
+                          type: string
+                        description: 配置声明且实际存在 `.webm` / `.mov` 文件的动画名。
+                  - $ref: "#/components/schemas/FailureResponse"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+
   /dsh-pet-7340/anim:
     post:
       tags: [Action]
@@ -944,6 +981,8 @@ paths:
                     要播放的动画名。必须是该宠物 `animations` 配置里菜单可点到的名字
                     （`idle` / `turn` / `drag` / `clicks` / `moves.actions` / `categories` /
                     `events` 这七类池子的并集），否则 `ok: false` + `reason: unknown-animation`。
+                    名字在配置内但磁盘缺少 `.webm` / `.mov` 时，回 `missing-animation` 并提示下载
+                    素材包或把同名文件放进动画目录。
                     与 `url` 二选一。
                   example: 东张西望
                 url:
@@ -990,7 +1029,7 @@ paths:
           description: |
             恒为 200（除 405/400）。失败通过 `ok: false` 表达，`reason` 可能是
             `bad-request`（名字为空 / `facing` 非法 / `surface` 缺省或非法）、`pet-required`（没给 pet）、
-            `unknown-pet`、`unknown-animation`、`generate-error`（配置不可读等）、
+            `unknown-pet`、`unknown-animation`、`missing-animation`、`generate-error`（配置不可读等）、
             `pet-not-displayed`（带 `display`）。
           content:
             application/json:
@@ -1413,7 +1452,8 @@ paths:
       summary: 用文件管理器打开素材目录
       description: |
         设置页的「打开文件夹」：请求方只给**类别名**，宿主按素材根与当前皮肤算出真实目录再交给
-        平台文件管理器（Windows 资源管理器 / macOS Finder / Linux xdg-open）。
+        平台文件管理器。桌面 Helper 可用时，Windows 直接拉起 Explorer，其它平台走 Electron
+        `shell.openPath`；Helper 不可用时，Windows 回退 Explorer 命令，macOS/Linux 走系统打开器。
 
         目录不存在时不创建也不猜：回 `not-found`，`message` 里带上算出来的路径，
         设置页据此在按钮旁问「是否创建」；带 `create=1` 时先建出来再打开。
@@ -1467,9 +1507,9 @@ paths:
       responses:
         "200":
           description: |
-            成功回 `{ ok: true, which, path, created? }`；失败恒为 200 + `ok: false`，`reason` 可能是
-            `bad-request`（类别非法）、`not-found`（该宠物没有这一类目录，或目录还没建；体里带 `path`）、
-            `unknown-pet`。
+            成功回 `{ ok: true, which, path, displayPath, created? }`；失败恒为 200 + `ok: false`，
+            `reason` 可能是 `bad-request`（类别非法）、`not-found`（该宠物没有这一类目录，或目录还没建；
+            体里带 `path` / `displayPath`）、`unknown-pet`、`unsupported`（系统打开失败，`message` 给原因）。
           content:
             application/json:
               schema:
@@ -1477,7 +1517,7 @@ paths:
                   - allOf:
                       - $ref: "#/components/schemas/OkResponse"
                       - type: object
-                        required: [which, path]
+                        required: [which, path, displayPath]
                         properties:
                           which:
                             type: string
@@ -1485,6 +1525,10 @@ paths:
                           path:
                             type: string
                             example: 'D:\DSH\fish-body\main-sound'
+                          displayPath:
+                            type: string
+                            description: 路径的稳定别名，设置页展示用。
+                            example: '$DSH_HOME/fish-body/main-sound'
                           created:
                             type: boolean
                             description: 仅 `create=1` 且这次真的建了目录时出现。
@@ -1506,7 +1550,8 @@ paths:
         客户端据此决定播什么，不做 404 探测。
 
         `root=pool` 表示共享资源池（保留虚拟素材根），此时只查池（旧布局挂在 pack 名下）。
-        `paths` / `hookPaths` 是宿主回查到的**绝对路径**（设置页直接展示）；
+        `paths` / `hookPaths` 是宿主内部使用的**绝对路径**；设置页只展示
+        `displayPaths` / `hookDisplayPaths` 的稳定别名。旧客户端可继续忽略新字段。
         `suggestions` 只在「没命中池」时给出：告诉用户该把文件放到哪个池目录，附
         `which`（可直接交给 `POST /open-folder`）与相对/绝对路径。
       parameters:
@@ -1570,12 +1615,22 @@ paths:
                         - config
                   paths:
                     type: object
-                    description: 槽位 → 实际命中的绝对路径（宿主回查；设置页只展示）。
+                    description: 槽位 → 实际命中的绝对路径（宿主内部使用）。
+                    additionalProperties:
+                      type: string
+                  displayPaths:
+                    type: object
+                    description: 槽位 → 实际命中路径的稳定别名；设置页只展示这一份。
                     additionalProperties:
                       type: string
                   hookPaths:
                     type: object
-                    description: hook 名 → 实际命中的绝对路径。
+                    description: hook 名 → 实际命中的绝对路径（宿主内部使用）。
+                    additionalProperties:
+                      type: string
+                  hookDisplayPaths:
+                    type: object
+                    description: hook 名 → 实际命中路径的稳定别名；设置页只展示这一份。
                     additionalProperties:
                       type: string
                   suggestions:
@@ -2744,7 +2799,8 @@ paths:
           **不会抹掉**你手写的精调配置（`whisperPrompt`/`memes`/`eventsRefreshSec` 等）。
           白名单字段也只在请求体**真的传了**时才算白名单：没传就走透传，不会被抹成默认值。
         - 用户层文件**存在但连 JSONC 都解析不了**（真损坏）时，默认**先不写盘**，
-          返回 `200` + `reason: user-config-unparsable`（带 `needConfirm`、`userFile`）让调用方确认——
+          返回 `200` + `reason: user-config-unparsable`（带 `needConfirm`、`userFile`、
+          `userFileDisplay`）让调用方确认——
           因为白名单重建会把文件里剩下的内容整份丢掉且静默。确认要重建时加 `?force=1`。
         - 保存成功后宿主会**异步**重启桌面 Helper（`display`/`size` 等可能变化），
           不阻塞响应。
@@ -2788,7 +2844,8 @@ paths:
             保存成功 → 保存后的成品聚合。
 
             **业务失败** → `{ "ok": false, "reason": "...", "message": "..." }`，`reason` 取值
-            `bad-request`（宠物配置非法）、`user-config-unparsable`（带 `needConfirm`、`userFile`）、
+            `bad-request`（宠物配置非法）、`user-config-unparsable`（带 `needConfirm`、`userFile`、
+            `userFileDisplay`）、
             `generate-error`（写盘失败，细节只进日志）。
           content:
             application/json:
@@ -3053,6 +3110,9 @@ paths:
                 required:
                   [
                     root,
+                    rootDisplay,
+                    skin,
+                    skinDisplay,
                     layout,
                     readonly,
                     user,
@@ -3061,6 +3121,7 @@ paths:
                     logs,
                     profile,
                     package,
+                    packageDisplay,
                   ]
                 properties:
                   root:
@@ -3068,6 +3129,9 @@ paths:
                     description: |
                       数据根绝对路径（默认 `$DSH_HOME/fish-body`）。
                       用户可以用 `$DSH_HOME/fish-body-root.json` 或 `DSH_PET_USER_ROOT` 把它指到别处。
+                  rootDisplay:
+                    type: string
+                    description: 数据根的稳定展示别名（如 `$DSH_HOME/fish-body` 或 `$DATA_ROOT`）。
                   rootSource:
                     type: string
                     enum: [default, pointer, env]
@@ -3077,6 +3141,9 @@ paths:
                     description: |
                       用户皮肤目录绝对路径（默认 `<数据根>/skin`，可被 `config/locations.json` 指到别处）。
                       每种皮肤是 `<名>-config.json` + `<名>-animation/` 等一套。
+                  skinDisplay:
+                    type: string
+                    description: 用户皮肤目录的稳定展示别名。
                   layout:
                     type: array
                     description: |
@@ -3094,6 +3161,9 @@ paths:
                   package:
                     type: string
                     description: 插件本体目录（由 DSH 管理，卸载用命令，不要手删）
+                  packageDisplay:
+                    type: string
+                    description: 插件本体目录的稳定展示别名（通常为 `$PACKAGE`）。
                   user:
                     type: string
                     description: 用户层配置文件绝对路径（`<数据根>/config/main-config.jsonc`）
@@ -3840,6 +3910,12 @@ paths:
                                 type: boolean
                               placeholder:
                                 type: string
+                              defaultValue:
+                                type: string
+                                description: 真正的生效默认值；配置为空时设置页用它初始化草稿。
+                              isPath:
+                                type: boolean
+                                description: 该值是路径；GET 以 `$DSH_HOME` / `$DATA_ROOT` / `$PACKAGE` 稳定别名回显，运行期再展开。
                               options:
                                 type: array
                                 items:
@@ -3963,9 +4039,9 @@ paths:
       operationId: getProviderConfig
       summary: 读第三方语音实现的接入配置
       description: |
-        设置页「本地语音接入」表单的初值：只回该实现 `fields` 声明过的键
-        （GSV 是服务地址 / GPT 权重目录 / SoVITS 权重目录 / 参考音频目录 / 音色包目录 / 语种 / 启停脚本），
-        缺项给空串——不替用户编默认路径（那会让「没配」和「配错」看起来一样）。
+        设置页「本地语音接入」表单的初值：只回该实现 `fields` 声明过的键。字段声明了
+        `defaultValue` 时，空配置回该默认值；`isPath: true` 的字段以 `$DSH_HOME` /
+        `$DATA_ROOT` / `$PACKAGE` 稳定别名展示，避免设置页暴露机器绑定盘符。
       parameters:
         - name: provider
           in: query
@@ -3980,7 +4056,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ok, provider, values, secrets]
+                required: [ok, provider, values, rawValues, secrets]
                 properties:
                   ok:
                     type: boolean
@@ -3991,6 +4067,12 @@ paths:
                     type: object
                     additionalProperties:
                       type: string
+                    description: 面向设置页的展示值；路径字段只保留别名或末两级。
+                  rawValues:
+                    type: object
+                    additionalProperties:
+                      type: string
+                    description: 与 values 同键的真实持久化值；客户端回写未编辑路径时使用，不得直接展示。
                   secrets:
                     type: object
                     additionalProperties:
@@ -4005,6 +4087,7 @@ paths:
       description: |
         只改 `<userRoot>/config/voice-providers.json` 里该实现的那几个键，**不写** `pets[]`、不重启桌面 Helper。
         值一律 trim 后落盘；**空串 = 删掉该键**（回落代码默认，例如 baseURL 回 `http://127.0.0.1:9880`）。
+        路径字段可以保存 `$DSH_HOME` / `$DATA_ROOT` / `$PACKAGE` 别名；读取执行时由宿主展开为绝对路径。
         `baseURL` 只收 `http(s)://` 开头；键必须是该实现 `fields` 里声明过的，多写的直接 400 级业务失败
         （静默丢弃会让设置页以为保存成功）。保存后立刻重扫音色，响应里带回新的 `providers`。
         GSV 的 `fields` 只有服务地址、音色包目录、两个语种与启停脚本；音色包目录是**唯一**的音色来源
@@ -4069,7 +4152,7 @@ paths:
               schema:
                 oneOf:
                   - type: object
-                    required: [ok, provider, values, secrets, providers]
+                    required: [ok, provider, values, rawValues, secrets, providers]
                     properties:
                       ok:
                         type: boolean
@@ -4080,6 +4163,11 @@ paths:
                         type: object
                         additionalProperties:
                           type: string
+                      rawValues:
+                        type: object
+                        additionalProperties:
+                          type: string
+                        description: 与 values 同键的真实持久化值；供未编辑路径原样回写。
                       secrets:
                         type: object
                         additionalProperties:
@@ -5313,7 +5401,8 @@ paths:
       operationId: listPersonaSources
       summary: 列出人设来源与角色库概况
       description: |
-        逐个来源给可用性（`installed` / `expectedPath` / `path` / `scannable`）与上次扫描回执 `lastScan`
+        逐个来源给可用性（`installed` / `expectedPath` / `expectedPathDisplay` / `path` /
+        `pathDisplay` / `scannable`）与上次扫描回执 `lastScan`
         （进程内内存态，重启清空）。`?pet=<id>` 可选：给了就附带该实例的作用域信息
         （`entry` / `writable` / `character`），不给也成功——下拉要先能渲染，不能因为没选宠物就 500。
       parameters:
@@ -5362,7 +5451,12 @@ paths:
                           type: boolean
                         expectedPath:
                           type: [string, "null"]
+                        expectedPathDisplay:
+                          type: [string, "null"]
+                          description: 面向用户的稳定别名；未知根只保留末两级，不暴露盘符或用户名目录。
                         path:
+                          type: [string, "null"]
+                        pathDisplay:
                           type: [string, "null"]
                         scannable:
                           type: boolean
@@ -6565,7 +6659,7 @@ components:
 
     RenderResourceBucket:
       type: object
-      required: [status, dir, count, items, available, expect, missingFiles]
+      required: [status, dir, displayDir, count, items, available, expect, missingFiles]
       description: |
         一个渲染方式桶。`status` 三态与 `missingFiles` 的判定由宿主给出（设置页只做模板插值，不拼路径）。
         `count`/`items` 只覆盖 `dir`（本行的用户目录）；别的来源单独放 `fallback`。
@@ -6579,6 +6673,9 @@ components:
         dir:
           type: string
           description: 本行的用户目录绝对路径（`<用户皮肤根>/<layered|live2d|webm>`）；`count` 数的是它。
+        displayDir:
+          type: string
+          description: 本行目录的稳定展示别名（`$DSH_HOME/...` / `$DATA_ROOT/...` / `$PACKAGE/...`）。
         count:
           type: integer
           minimum: 0
@@ -6673,7 +6770,8 @@ components:
             人设与角色库另有：`unknown-character`（角色库里没有这个 id）、`character-in-use`
             （被宠物引用中，带 `extra.referrers`）、`extract-failed`（文档抽不出人设）、
             `persona-readonly-entry`（目标实例不是主条目，不可写）、`persona-source-unavailable`
-            （来源没有可扫描产物，带 `extra.expectedPath`）、`unknown-persona-source`（未注册的来源）。
+            （来源没有可扫描产物，带 `extra.expectedPath` / `extra.expectedPathDisplay`）、
+            `unknown-persona-source`（未注册的来源）。
           enum:
             [
               bad-request,
@@ -6727,8 +6825,10 @@ components:
           type: object
           additionalProperties: true
           description: |
-            按 `reason` 不同而不同的附加字段：`referrers`（character-in-use）、`expectedPath`
-            （persona-source-unavailable）等。老调用方不读它即可。
+            按 `reason` 不同而不同的附加字段：`referrers`（character-in-use）、`expectedPath` /
+            `expectedPathDisplay`（persona-source-unavailable）、`userFile` / `userFileDisplay`
+            （user-config-unparsable）等。面向用户的 `*Display` 字段不会暴露盘符或用户名目录；
+            老调用方不读它即可。
 
     ErrorResponse:
       type: object
@@ -7911,7 +8011,7 @@ components:
     MetaNode:
       type: object
       description: 目录树里的一个节点（扁平列表 + `depth`，顺序即展示顺序）
-      required: [key, rel, name, path, kind, depth, exists]
+      required: [key, rel, name, path, display, kind, depth, exists]
       properties:
         key:
           type: string
@@ -7925,6 +8025,9 @@ components:
         path:
           type: string
           description: 绝对路径
+        display:
+          type: string
+          description: 给用户看的稳定别名路径；执行打开/创建仍使用 `path`。
         kind:
           type: string
           enum: [dir, file, pkg]

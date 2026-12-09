@@ -143,6 +143,10 @@ test('GET sources：不带 pet 也成功（无 pet 字段）；带未知 pet 回
   const ids = (body.sources as Array<{ id: string }>).map((item) => item.id);
   assert.ok(ids.includes('editor'));
   assert.equal((body.sources as Array<{ id: string; lastScan: unknown }>)[0].lastScan, null);
+  const offline = (body.sources as Array<{ id: string; expectedPathDisplay?: string | null }>).find(
+    (item) => item.id === 'offline',
+  );
+  assert.equal(offline?.expectedPathDisplay, '…/nowhere/persona.json');
 
   const withPet = objOf(await call('persona/sources?pet=a'));
   assert.deepEqual(withPet.pet, { id: 'a', entry: 'main', writable: true, character: null });
@@ -308,12 +312,18 @@ test('pet-required：apply / import / polish 缺 pet 都是 failResult（不是 
 test('scan：未安装来源 → persona-source-unavailable（带 expectedPath）；显式路径不存在 → not-found', async () => {
   const offline = objOf(await call('persona/scan', 'POST', JSON.stringify({ source: 'offline' })));
   assert.equal(offline.reason, 'persona-source-unavailable');
-  assert.deepEqual(offline.extra, { expectedPath: '/nowhere/persona.json' });
+  assert.deepEqual(offline.extra, {
+    expectedPath: '/nowhere/persona.json',
+    expectedPathDisplay: '…/nowhere/persona.json',
+  });
 
   const missing = objOf(
     await call('persona/scan', 'POST', JSON.stringify({ source: 'custom', path: join(dir, 'nope.json') })),
   );
   assert.equal(missing.reason, 'not-found');
+  const missingMessage = String((missing as { message?: unknown }).message ?? '');
+  assert.equal(missingMessage.includes(dir), false, '显式路径不存在时不得回显真实绝对前缀');
+  assert.match(missingMessage, /nope\.json/);
 });
 
 test('import：空文本 → extract-failed；.doc → unsupported；两者都不写盘', async () => {

@@ -16,6 +16,7 @@ import { ROUTE_PATH } from '../../../shared/constants.ts';
 import { postAction } from '../../../shared/state.ts';
 import { bubbleAnchorY } from '../../../shared/bubble-anchor.ts';
 import { hiddenDrawableIndexesOf } from '../../../shared/live2d-fixes.ts';
+import { applyLive2dRenderOrderCompat } from '../../../shared/live2d-compat.ts';
 import {
   applyLive2dMaskBuffer,
   applyLive2dTextureSampling,
@@ -370,6 +371,9 @@ export function createLive2dRenderer(): Renderer {
       model.destroy();
       model = null;
       return;
+    }
+    if (applyLive2dRenderOrderCompat(model.internalModel.coreModel)) {
+      console.info('[fish-body] live2d 已启用 Cubism Core 6 渲染顺序兼容');
     }
     // 贴图采样：关 mipmap（PIXI 默认会给 2 的幂贴图生成 mip 链，缩小十几倍时把线稿低通糊掉）。
     // 必须在第一次渲染之前改：PIXI 只在贴图首次上传时决定要不要 mip 链，之后改 flag 不会重传。

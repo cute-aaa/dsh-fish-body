@@ -60,6 +60,7 @@
 
 | 接口                                        | 功能                                                                                                                                                                           |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /dsh-pet-7340/animations?pet=`         | **列实际可播放动画**：返回配置声明与磁盘 `.webm` / `.mov` 的交集；右键动作菜单成功后据此过滤，失败则保留完整配置菜单                                                     |
 | `POST /dsh-pet-7340/anim?pet=`              | **点播动画**（需锁）：播池内名字（同右键「动作」菜单）或第三方自带的 `url`；`facing` 可选指定朝向（`left`/`right`，不传则不动朝向）；回 `playbackId`                           |
 | `GET /dsh-pet-7340/playback/{id}`           | **播放回执**：查那次点播的真实状态；带 `?wait=&timeout=` 可挂起等待                                                                                                            |
 | `POST /dsh-pet-7340/playback/{id}/report`   | 渲染端上报播放状态（**内部通道**，第三方不用调）                                                                                                                               |
@@ -102,13 +103,13 @@
 | 接口                                         | 功能                                                                                                                                                                                                                             |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /dsh-pet-7340/thumb/{petId}/{file}`     | 动画素材（`.webm` / `.mov`，按宠物归属；缺失回落共享资源池 `<池>/webm/`，`petId=pool` 只查池）                                                                                                                                   |
-| `GET /dsh-pet-7340/sound/{root}/index`       | **音效索引**：每个事件槽实际用哪个文件、来源（池 / 皮肤 / 声音目录 / 内置默认）、命中绝对路径与「建议放这里」                                                                                                                    |
+| `GET /dsh-pet-7340/sound/{root}/index`       | **音效索引**：每个事件槽实际用哪个文件、来源（池 / 皮肤 / 声音目录 / 内置默认）、命中路径的稳定别名与「建议放这里」；绝对路径只留给宿主内部使用                                                                                 |
 | `GET /dsh-pet-7340/sound/{root}/{file}`      | 音效文件（按该素材根的音效搜索链；`root=pool` 只查共享资源池）。必带 `?renderer=layered\|live2d\|webm`（决定池的资源目录是哪一层），`?model=` 决定先查哪套皮肤：`/sound/main/manifest-click.wav?renderer=layered&model=feiyu-05` |
 | `GET /dsh-pet-7340/skin/{root}/{file}`       | 皮肤 / 模型素材（缺失回落池；`root=pool` 只查池）                                                                                                                                                                                |
 | `GET /dsh-pet-7340/skin/{root}/skins`        | 可切换的分层皮肤清单（旧皮肤 ∪ 池，`items` 带 `pack` / `pool` 来源）                                                                                                                                                             |
 | `GET /dsh-pet-7340/skin/{root}/models`       | live2d 模型清单（同上，带来源）                                                                                                                                                                                                  |
-| `GET /dsh-pet-7340/skin/{root}/resources`    | **渲染资源三桶清单**（设置页用）：`layered` / `live2d` / `webm` 各自的 `status`（`ok` / `empty` / `missing`）、`dir`、`count`、`items`、`expect`、`missingFiles`；与 `skins` / `models` 同一套扫描判定                           |
-| `POST /dsh-pet-7340/open-folder?pet=&which=` | 打开素材目录（`pool-layered / pool-live2d / pool-webm / pool-sound / pool-global-sound` 等）；**不带 pet** 可打开全局目录：`pool-root / animations / memes / user-root`                                                          |
+| `GET /dsh-pet-7340/skin/{root}/resources`    | **渲染资源三桶清单**（设置页用）：`layered` / `live2d` / `webm` 各自的 `status`（`ok` / `empty` / `missing`）、真实 `dir` 与展示 `displayDir`、`count`、`items`、`expect`、`missingFiles`；与 `skins` / `models` 同一套扫描判定 |
+| `POST /dsh-pet-7340/open-folder?pet=&which=` | 打开素材目录（`pool-layered / pool-live2d / pool-webm / pool-sound / pool-global-sound` 等）；**不带 pet** 可打开全局目录：`pool-root / animations / memes / user-root`；成功带 `path` + `displayPath`，系统打开失败返回 `ok:false / unsupported`。Helper 可用时 Windows 直接拉起 Explorer，其它平台走系统默认打开器 |
 | `GET /dsh-pet-7340/font/{file}`              | 字体文件                                                                                                                                                                                                                         |
 | `GET /dsh-pet-7340/pic/{file}`               | 通知图标（`pic/`）与表情包（`pic/memes/{素材根}/`，按宠物归属）                                                                                                                                                                  |
 | `GET /dsh-pet-7340/attachment?id=`           | **取图**：把对话记忆里 `image.attachmentId`（`sha256:…`）换回图片                                                                                                                                                                |
@@ -130,12 +131,12 @@
 | `POST /dsh-pet-7340/voice/speak`                    | 合成并返回音频：`{ text, voice?, rate? }`；同一输入命中缓存，队列最多排 3 个                                                                                                                                                           |
 | `POST /dsh-pet-7340/voice/hear`                     | 识别音频回文字：`{ audio }`，16kHz/单声道/PCM16 WAV 的 base64                                                                                                                                                                          |
 | `GET /dsh-pet-7340/voice/voices`                    | 可用音色列表 + 合成链状态；前端拿它渲染选择器，不要硬编码 id                                                                                                                                                                           |
-| `GET /dsh-pet-7340/voice/provider-config?provider=` | 读一个实现的接入配置：`values`（普通项）+ `secrets`（密钥**配没配**，值从不回传）                                                                                                                                                      |
+| `GET /dsh-pet-7340/voice/provider-config?provider=` | 读一个实现的接入配置：`values`（脱敏展示值）+ `rawValues`（未编辑路径回写用真实值）+ `secrets`（密钥**配没配**，值从不回传）                                                                                                      |
 | `POST /dsh-pet-7340/voice/provider-config`          | 写接入配置：`{ provider, patch, clear? }`；普通项进 `voice-providers.json`，密钥项进 DSH 凭据库；声明了 `options` 的字段只收候选值之一                                                                                                 |
 | `POST /dsh-pet-7340/voice/provider-voice`           | 切某个实现的音色：`{ provider, voice }`，立即落盘（不是「保存」的一部分）；列出来但置灰的音色（缺权重/参考音频）拒收                                                                                                                   |
 | `POST /dsh-pet-7340/voice/voice-pack`               | 音色导入：`{ mode, root? , items? }`；`weights` 选一次权重根、返回逐行候选（零写入），`plan` 整批只读预检，`apply` 批量落盘（权重按 `hardlink`/`copy` 放）并重扫一次                                                                   |
 | `POST /dsh-pet-7340/voice/rescan`                   | 丢缓存重扫音色清单：`{ provider? }`，缺省扫全部第三方实现；回 `ready` / `total` / `notes`（设置页「扫描音色」按钮）                                                                                                                    |
-| `POST /dsh-pet-7340/voice/text-lines`               | 读一个文本文件里的候选行：`{ path, max? }`；`.list` 取第 4 列，其余取整行，跳过空行，最多返回 `max` 行（1–500，缺省 200）；回 `lines[]`（`{index, text}`，1 起始行号），超限由客户端自行提示「可能还有更多」（供「从文本文件选一行」） |
+| `POST /dsh-pet-7340/voice/text-lines`               | 读参考文本文件：`{ path, max? }`；`.list` 取第 4 列，其余取整行，跳过空行，最多返回 `max` 行（1–500，缺省 200）；回 `lines[]`（`{index, text}`，1 起始行号）。设置页把返回的全部非空行以换行拼接后直接写入当前音色，超过 300 字则拒绝并提示拆分 |
 | `POST /dsh-pet-7340/pick-file`                      | 弹系统「选择文件」框：`{ title?, start?, extensions? }`；结果与 `pick-folder` 同形                                                                                                                                                     |
 
 合成链是「注册的**免费**第三方在前、内置 edge 收尾」，任一环失败就**静默**落到下一环（用户只会听到换了嗓子）。
@@ -159,13 +160,17 @@
 
 音色 id 就是子目录名；`voice.json`、`refsDir`、`gptWeightsDir`/`sovitsWeightsDir`、
 `_default.wav/.txt` 兜底这些旧写法**都已移除**——老配置里的残留键既不读也不删，导入流程会把目录造出来。
+未配置音色包目录时，GSV 字段把 `$DSH_HOME/fish-body/voices` 作为可见默认值；路径字段保存和回显都用
+`$DSH_HOME` / `$DATA_ROOT` / `$PACKAGE` 别名，运行期再展开。字段声明里的 `defaultValue` 只补空配置，
+不会覆盖用户已有值。
 
 **新音色怎么进来**（设置页 GSV 卡里只有「导入音色…」一个按钮，点开是弹窗）：
 
 1. `mode: "weights"` + `root`：选一次目录（`GPT_weights*` / `SoVITS_weights*` 所在的那一层），宿主展开两侧
    权重目录、按文件名归一出音色 id、给每行默认配对与 `linkable`（能不能硬链接），并标出档案目录里已有的 id；
-2. 逐行勾选、挑参考音频与参考文本、选放法：`hardlink`（界面叫「引用」，同盘真文件、不占双份；跨盘界面会置灰，
-   宿主也会直接报错）或 `copy`（复制，目录自足，一套约 230 MB）；
+2. 逐行勾选、挑参考音频与参考文本、选放法：`hardlink`（界面叫「引用」，同盘真文件、不占双份；跨盘时选项置灰，
+   当前行直接说明「权重与音色包目录不在同一分区，不能硬链接，只能复制」）或 `copy`（复制，目录自足，一套约 230 MB）。
+   「开始导入」只在忙碌时禁用；缺少扫描、目录、勾选或参考音频时点击会给出具体阻断原因；
 3. `mode: "plan"` 整批只读预检 → 有任何一条不合法就一条都不写；`mode: "apply"` 批量落盘，逐条独立成败，
    整批结束后只重扫一次。
 
@@ -310,7 +315,7 @@ DeepSeek 密钥**（否则把 baseURL 指到陌生服务，就等于把宿主的
 
 | 接口                                           | 功能                                                                                                                                                                                                                        |
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /dsh-pet-7340/persona/sources?pet=`       | **来源列表**：每个来源的 `kind` / `installed` / `expectedPath` / `path` / `scannable` 与上次扫描回执 `lastScan`。`?pet=` 可选（给了附 `pet.entry/writable/character`，给了不存在的 id 回 `unknown-pet`）                    |
+| `GET /dsh-pet-7340/persona/sources?pet=`       | **来源列表**：每个来源的 `kind` / `installed` / `expectedPath(+Display)` / `path(+Display)` / `scannable` 与上次扫描回执 `lastScan`。`*Display` 只含 `$DSH_HOME`/`…` 安全表达。`?pet=` 可选（给了附 `pet.entry/writable/character`，给了不存在的 id 回 `unknown-pet`） |
 | `POST /dsh-pet-7340/persona/scan`              | **扫描并导入**：`{ source, path? }`；账本回 `{scanned, imported[], skipped[]}`。`path` 必须是绝对路径且落在数据根或 `DSH_HOME` 内，否则 `bad-request`。第二次运行同一来源全部 `reused:true`（同正文按指纹去重，不重复入库） |
 | `GET /dsh-pet-7340/persona/characters`         | **角色列表**：`{id, name, source, importedAt, chars, appliedTo[]}`；坏文件只进 `skipped`                                                                                                                                    |
 | `POST /dsh-pet-7340/persona/characters/import` | **落库**：`{ character: 8 字段, source? }`；同正文回 `reused:true` 且不写盘，同名不同正文 id 加 `-2…-99`                                                                                                                    |
@@ -331,7 +336,8 @@ DeepSeek 密钥**（否则把 baseURL 指到陌生服务，就等于把宿主的
 
 新增的失败 `reason`：`unknown-character`、`character-in-use`（`extra.referrers`）、`extract-failed`、
 `persona-readonly-entry`、`persona-source-unavailable`（`extra.expectedPath`）、`unknown-persona-source`。
-全部是 200 + 失败实体，与其余业务端点同口径。
+全部是 200 + 失败实体，与其余业务端点同口径。`persona-source-unavailable` 同时带
+`extra.expectedPathDisplay`，设置页只展示这个脱敏字段。
 
 ---
 

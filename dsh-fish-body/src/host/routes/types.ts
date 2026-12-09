@@ -26,6 +26,7 @@ import type { PersonaCharacterService, PersonaSourceService } from '../persona/s
 import type { SfxDirs } from '../sfx/scan.ts';
 import type { PollStateStore } from '../state.ts';
 import type { NativePicker } from '../helper/dialog.ts';
+import type { NativeOpener } from '../helper/open-path.ts';
 import type { VoiceTarget } from '../surface.ts';
 import type { TodoStore } from '../todo/store.ts';
 import type { UserPaths } from '../user-layout.ts';
@@ -119,6 +120,8 @@ export interface PetRouteDeps {
    * 内部态 `unavailable` 由 `pick-folder` 吞掉，**不会**进入任何路由响应。
    */
   readonly nativePicker?: NativePicker;
+  /** 桌面 Helper 的系统打开路径能力；不可用时调用方回退平台命令。 */
+  readonly nativeOpener?: NativeOpener;
   /** 按 `?pet=` 定位宠物；缺参/未知宠物给出可直接返回的应答。 */
   readonly requirePet: (
     params: URLSearchParams,
@@ -192,7 +195,7 @@ export interface PetRouteDeps {
   /** 会话鱼的皮肤池目录（用户目录 + 包内动画）；缺省按 `userRoot` 现算。 */
   readonly fishSkinDirs?: () => FishSkinDirs;
   /** 用平台文件管理器打开一个目录（设置页的「打开素材文件夹」）。 */
-  readonly openDir: (path: string) => void;
+  readonly openDir: (path: string) => Promise<{ ok: true } | { ok: false; message: string }>;
   /** 姿态上报存储。 */
   readonly pose: PoseStore;
   /** 外观/动作的当前状态（渲染端上报，见 `POST /appearance/report`）。 */

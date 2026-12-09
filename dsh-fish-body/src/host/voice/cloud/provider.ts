@@ -981,6 +981,7 @@ export function cloudFieldsFor(settings: CloudSettings): readonly VoiceField[] {
     const current = currentOptionOf(field.key, settings, axes);
     return {
       ...field,
+      ...(field.key === 'voice' && axes.voice !== '' ? { defaultValue: axes.voice } : {}),
       ...(required.has(field.key) ? { required: true } : {}),
       ...(field.options !== undefined && current !== undefined ? { options: rotate(field.options, current) } : {}),
       // 回退引用也要跟着生效预设收起来：否则设置页会对「只有 DEEPSEEK_API_KEY」的第三方配置显示

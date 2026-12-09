@@ -22,6 +22,9 @@ import {
   writeSecretFields,
 } from '../voice/provider-secrets.ts';
 import type { ProviderSecretSeam } from '../voice/provider-secrets.ts';
+import { dirname } from 'node:path';
+import { PACKAGE_ROOT } from '../paths.ts';
+import { displayPath, expandDisplayPath, redactPathText, type PathAliasRoots } from '../path-display.ts';
 
 /** 单个配置项的长度上限（字符）：多根权重目录可能写两三条长路径，留到 1024。 */
 const MAX_CONFIG_VALUE_CHARS = 1024;
@@ -30,8 +33,25 @@ const MAX_CONFIG_VALUE_CHARS = 1024;
 export interface ProviderConfigDeps {
   /** 插件数据根（`config/voice-providers.json` 在它下面）。 */
   readonly userRoot: string;
+  /** `$DSH_HOME`；缺省按数据根上级推导。 */
+  readonly dshHome?: string;
   /** 软取宿主可选服务（`credentials`；独立模式没有写入能力）。 */
   readonly optionalService: (name: string) => unknown;
+}
+
+/** 把路径字段的原始值转成稳定别名；空路径用字段声明的默认值。 */
+function shownValues(
+  values: Record<string, string>,
+  fields: readonly VoiceField[],
+  roots: PathAliasRoots,
+): Record<string, string> {
+  const out = { ...values };
+  for (const field of fields) {
+    if (field.isPath !== true) continue;
+    const raw = (out[field.key] ?? '').trim() || (field.defaultValue ?? '').trim();
+    out[field.key] = raw === '' ? '' : displayPath(expandDisplayPath(raw, roots), roots);
+  }
+  return out;
 }
 
 /** 解析后的请求体：`patch` 是本次要写的键值，`clear` 是要清除的密钥键。 */
@@ -70,7 +90,14 @@ function validatePatch(
       return { ok: false, res: failResult('bad-request', 'baseURL 必须以 http:// 或 https:// 开头') };
     }
     // 声明了候选值的字段（下拉）：写进一个不在列表里的值，界面上会显示成空，用户以为没保存
-    const options = fields.find((field) => field.key === key)?.options;
+    const field = fields.find((item) => item.key === key);
+    if (field?.isPath === true && (trimmed === '…' || trimmed.includes('…/'))) {
+      return {
+        ok: false,
+        res: failResult('bad-request', `${key} 当前只显示了省略路径；请完整替换为真实路径后再保存`),
+      };
+    }
+    const options = field?.options;
     if (options !== undefined && options.length > 0 && trimmed !== '' && !options.includes(trimmed)) {
       return { ok: false, res: failResult('bad-request', `${key} 只能是 ${options.join(' / ')}`) };
     }
@@ -160,6 +187,11 @@ export async function handleProviderConfig(deps: ProviderConfigDeps, input: Rout
   if (status.builtin) return failResult('bad-request', '内置实现没有接入配置');
 
   const file = providerConfigPath(deps.userRoot);
+  const pathRoots = {
+    dshHome: deps.dshHome ?? dirname(deps.userRoot),
+    dataRoot: deps.userRoot,
+    packageRoot: PACKAGE_ROOT,
+  };
   const keys = status.fields.map((field) => field.key);
   const secretKeys = secretFieldsOf(status.fields).map((field) => field.key);
   // 普通键从 JSON 读；密钥键**永远不从 JSON 读**（那份文件里不该有它们，读到也不回传）。
@@ -170,7 +202,14 @@ export async function handleProviderConfig(deps: ProviderConfigDeps, input: Rout
 
   if (method === 'GET') {
     const secrets = seam ? await readSecretPresence(seam, status.fields) : {};
-    return okResult({ ok: true, provider: status.id, values: readProviderValues(file, status.id, plainKeys), secrets });
+    const values = readProviderValues(file, status.id, plainKeys);
+    return okResult({
+      ok: true,
+      provider: status.id,
+      values: shownValues(values, status.fields, pathRoots),
+      rawValues: values,
+      secrets,
+    });
   }
 
   const patchRaw = parsed.patch;
@@ -216,7 +255,10 @@ export async function handleProviderConfig(deps: ProviderConfigDeps, input: Rout
       for (const key of Object.keys(plainPatch)) delete plainPatch[key];
       Object.assign(plainPatch, rechecked.value);
     } catch (error) {
-      return failResult('generate-error', error instanceof Error ? error.message : String(error));
+      return failResult(
+        'generate-error',
+        redactPathText(error instanceof Error ? error.message : String(error), pathRoots, [file]),
+      );
     }
   }
 
@@ -262,7 +304,10 @@ export async function handleProviderConfig(deps: ProviderConfigDeps, input: Rout
     if (wantsSecretWrite && seam)
       await writeSecretFields(seam, status.fields as readonly VoiceField[], secretPatch, checkedClear.value);
   } catch (error) {
-    return failResult('generate-error', error instanceof Error ? error.message : String(error));
+    return failResult(
+      'generate-error',
+      redactPathText(error instanceof Error ? error.message : String(error), pathRoots, [file]),
+    );
   }
   // 配置或密钥刚变：让实现的探活结论立刻翻牌（付费开关打开后要马上能用，不必等它的软过期）。
   // refresh 是可选能力，实现没声明就跳过；它自己失败也不能把「已经写成功」变成失败。
@@ -273,10 +318,12 @@ export async function handleProviderConfig(deps: ProviderConfigDeps, input: Rout
   }
   // 配置变了要立刻重扫：设置页拿这份新状态刷新音色下拉，不用等 provider 的软过期。
   const secrets = seam ? await readSecretPresence(seam, status.fields) : {};
+  const values = readProviderValues(file, status.id, plainKeys);
   return okResult({
     ok: true,
     provider: status.id,
-    values: readProviderValues(file, status.id, plainKeys),
+    values: shownValues(values, status.fields, pathRoots),
+    rawValues: values,
     secrets,
     providers: voiceProviderStatuses(),
   });

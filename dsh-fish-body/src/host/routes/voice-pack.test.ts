@@ -174,6 +174,34 @@ describe('voice/voice-pack', () => {
     }
   });
 
+  test('plan 错误文本不回显真实权重、音频或音色包目录', async () => {
+    const root = tempRoot();
+    const made = writeConfig(root);
+    const stub = registerStub();
+    try {
+      const missingWeight = join(root, 'private', 'missing-gsv-e10.ckpt');
+      const missingRef = join(root, 'private', 'missing.wav');
+      const result = await handleVoicePackRoutes(
+        deps(root),
+        input('voice/voice-pack', 'POST', {
+          provider: 'gsv',
+          mode: 'plan',
+          items: [
+            { ...itemOf(made), weightPath: missingWeight },
+            { ...itemOf(made), refAudioPath: missingRef },
+          ],
+        }),
+      );
+      const body = JSON.stringify(objOf(result));
+      assert.equal(body.includes(root.replace(/\\/g, '\\\\')), false, '不得回显数据根或用户目录');
+      assert.doesNotMatch(body, /[A-Za-z]:[\\/]/);
+      assert.match(body, /missing-gsv-e10\.ckpt/);
+      assert.match(body, /missing\.wav/);
+    } finally {
+      stub.dispose();
+    }
+  });
+
   test('apply：批量写盘，只 rescan 一次，回 providers', async () => {
     const root = tempRoot();
     const made = writeConfig(root);

@@ -14,6 +14,7 @@ import type { GlobalFolderTarget } from '../../../shared/folders.ts';
 import type { UserPaths } from '../../user-layout.ts';
 import { PERSONA_CHARACTERS_DIR } from '../../user-layout.ts';
 import { PACKAGE_MEMES_DIR, PACKAGE_ROOT, PACKAGE_SOUND_DIR } from '../../paths.ts';
+import { displayPath, type PathAliasRoots } from '../../path-display.ts';
 
 /** 树里的一个节点。 */
 export interface MetaNode {
@@ -25,6 +26,8 @@ export interface MetaNode {
   readonly name: string;
   /** 绝对路径。 */
   readonly path: string;
+  /** 给用户看的稳定别名路径。 */
+  readonly display: string;
   /** 目录 / 文件 / 包内只读。 */
   readonly kind: 'dir' | 'file' | 'pkg';
   /** 缩进层级：0 = 数据根本身。 */
@@ -39,6 +42,8 @@ export interface MetaNode {
 export interface MetaLayoutInput {
   /** 数据根路径表（池根已按 `assets.pool` 解析、皮肤目录已按 `locations.skin` 解析）。 */
   readonly paths: UserPaths;
+  /** 三个稳定别名根。 */
+  readonly aliases: PathAliasRoots;
 }
 
 /**
@@ -71,6 +76,7 @@ export function layoutNodes(input: MetaLayoutInput): MetaNode[] {
     rel: rel(target),
     name: basename(target),
     path: target,
+    display: displayPath(target, input.aliases),
     kind: 'dir',
     depth,
     exists: existsSync(target),
@@ -81,6 +87,7 @@ export function layoutNodes(input: MetaLayoutInput): MetaNode[] {
     rel: rel(target),
     name: basename(target),
     path: target,
+    display: displayPath(target, input.aliases),
     kind: 'file',
     depth,
     exists: existsSync(target),
@@ -129,12 +136,13 @@ export function layoutNodes(input: MetaLayoutInput): MetaNode[] {
  *
  * @returns 只读节点列表。
  */
-export function readonlyNodes(): MetaNode[] {
+export function readonlyNodes(aliases: PathAliasRoots): MetaNode[] {
   const node = (key: string, path: string, kind: 'dir' | 'file'): MetaNode => ({
     key,
     rel: path,
     name: basename(path),
     path,
+    display: displayPath(path, aliases),
     kind,
     depth: 0,
     exists: existsSync(path),

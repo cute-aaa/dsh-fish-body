@@ -7,6 +7,7 @@
  * @module dsh-fish-body/src/host/routes/assets
  */
 import { join } from 'node:path';
+import { dirname } from 'node:path';
 import { PACKAGE_ROOT } from '../paths.ts';
 import { MIME, resolveAsset, resolveExisting } from '../http.ts';
 import { isValidPetId, RENDERER_SET } from '../config.ts';
@@ -17,10 +18,11 @@ import { petAvatarFile } from '../pet-avatar.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { POOL_ASSET_ROOT, POOL_LAYER_DIR } from '../../shared/pool.ts';
 import { resolveExtraAsset } from '../packs/roots.ts';
-import { listInstalled } from '../packs/state.ts';
 import { createPoolReader, poolLayerDirs } from '../pool/roots.ts';
 import { listLayeredIds, listModelIds, readRenderResources } from '../pool/inventory.ts';
 import { soundCandidateDirs } from '../sfx/order.ts';
+import { displayPath } from '../path-display.ts';
+import { animationAssetDirs } from '../animation-files.ts';
 import type { RenderAnimDir } from '../pool/inventory.ts';
 import type { PoolEntryItem, RendererKind } from '../../shared/types.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
@@ -302,7 +304,18 @@ export async function handleAssetsRoutes(deps: PetRouteDeps, input: RouteInput):
         packSkinDir: packDir,
         animDirs,
       });
-      return { kind: 'json', status: 200, obj: { root: assetRoot, renderers: resources } };
+      const dataRoot = deps.userRoot || PACKAGE_ROOT;
+      const aliases = {
+        dshHome: deps.dshHome ?? dirname(dataRoot),
+        dataRoot,
+        packageRoot: PACKAGE_ROOT,
+      };
+      const renderers = {
+        layered: { ...resources.layered, displayDir: displayPath(resources.layered.dir, aliases) },
+        live2d: { ...resources.live2d, displayDir: displayPath(resources.live2d.dir, aliases) },
+        webm: { ...resources.webm, displayDir: displayPath(resources.webm.dir, aliases) },
+      };
+      return { kind: 'json', status: 200, obj: { root: assetRoot, renderers } };
     }
 
     let skinFile: string | undefined;
@@ -364,15 +377,13 @@ export async function handleAssetsRoutes(deps: PetRouteDeps, input: RouteInput):
   /** 按扩展名查同名素材（专属目录 → 池（多根按序）→ 已装资源包 → 用户根 → 包内根） */
   const findAnim = (e: string): string | undefined => {
     const name = fileName.replace(/\.(webm|mov)$/i, '') + e;
-    const candidates: string[] = [];
-    if (extraAnimDir !== undefined && existsSync(extraAnimDir)) candidates.push(extraAnimDir);
-    candidates.push(...poolDirs);
-    // 动画 extras 包（`packs/<id>/`，包根平铺 `*.webm`）：装进来就能播，与池同一档优先级。
-    // 只认「装好了」的包（listInstalled 读标记），半装目录不参与。
-    for (const pack of listInstalled(deps.packsRoot)) candidates.push(join(deps.packsRoot, pack.id));
-    if (!fromPool && typeof userRootFor === 'function' && typeof assetRootFor === 'function') {
-      candidates.push(userRootFor(e), assetRootFor(e));
-    }
+    const candidates = animationAssetDirs({
+      extraAnimDir,
+      poolDirs,
+      packsRoot: deps.packsRoot,
+      userDirs: !fromPool && typeof userRootFor === 'function' ? [userRootFor(e)] : [],
+      packageDirs: !fromPool && typeof assetRootFor === 'function' ? [assetRootFor(e)] : [],
+    });
     for (const dir of candidates) {
       const hit = resolveExisting(dir, name);
       if (hit !== undefined) return hit;

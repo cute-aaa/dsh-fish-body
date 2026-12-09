@@ -46,7 +46,19 @@ const buttons = (tree: unknown): Node[] => flatten(tree).filter((node) => node.t
  *
  * 顺序与组件里的声明顺序一致：snapshot → message → failed → pending。
  */
-function render(snapshot: CompatSnapshot | null): unknown {
+function render(
+  snapshot: CompatSnapshot | null,
+  integrationsView: Record<string, unknown> | null = null,
+  saveMemory: (
+    mode: 'auto' | 'custom',
+    dir: string | null,
+    approve: boolean,
+  ) => Promise<{ ok: boolean; reason?: string; message?: string }> = async () => ({
+    ok: false as const,
+    reason: 'network' as const,
+    message: '',
+  }),
+): unknown {
   const seq: unknown[] = [snapshot, '', false, ''];
   let index = 0;
   const Card = makeCompatCard({
@@ -62,13 +74,13 @@ function render(snapshot: CompatSnapshot | null): unknown {
     useCallback: (<T>(fn: T) => fn) as never,
   } as never);
   const integrations = {
-    view: null,
+    view: integrationsView,
     busy: false,
     message: '',
     failed: false,
     reload: () => undefined,
     savePersona: async () => ({ ok: false, reason: 'network', message: '' }),
-    saveMemory: async () => ({ ok: false, reason: 'network', message: '' }),
+    saveMemory,
   };
   return Card({ busy: false, integrations: integrations as never });
 }
@@ -167,5 +179,31 @@ describe('CompatCard —— 记忆', () => {
     assert.ok(joined.includes('compatMemoryOn'), '要说明已接上');
     assert.ok(joined.includes('dsh-rofm'), '要显示接上的是谁');
     assert.ok(joined.includes('7'), '要显示读到几条');
+  });
+
+  test('自定义目录：输入框只显示末两级，保存仍回写原始路径', async () => {
+    const raw = 'D:/AI/private/memory';
+    const calls: Array<[string, string, boolean]> = [];
+    const view = {
+      persona: { path: null, approvedExternal: false, state: 'unset', message: '' },
+      memory: { path: raw, approvedExternal: true, state: 'ok', message: '', mode: 'custom' },
+    };
+    const tree = render(
+      { ...SNAPSHOT, memory: { ...SNAPSHOT.memory!, mode: 'custom', customDir: raw } },
+      view,
+      async (mode, dir, approve) => {
+        calls.push([mode, dir ?? '', approve]);
+        return { ok: false, reason: 'network', message: '' };
+      },
+    );
+    const input = flatten(tree).find((node) => node.tag === 'input' && node.props.type === 'text');
+    assert.ok(input);
+    assert.equal(input.props.value, '…/private/memory');
+
+    const save = buttons(tree).find((node) => texts(node.props?.children).includes('compatMemoryReconnect'));
+    assert.ok(save);
+    (save.props.onClick as () => void)();
+    await Promise.resolve();
+    assert.deepEqual(calls, [['custom', raw, false]], '未编辑的输入框不能把省略表达写回配置');
   });
 });

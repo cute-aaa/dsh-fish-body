@@ -7,6 +7,7 @@
 import { loadIntegrations, saveIntegrations, type IntegrationsSaveOutcome } from './integrations-api.ts';
 import type { IntegrationsView } from '../../shared/integrations.ts';
 import type { SettingsRuntime } from './runtime.ts';
+import { publicText } from './public-path.ts';
 
 /** 接入配置状态与动作。 */
 export interface IntegrationsState {
@@ -68,7 +69,7 @@ export function useIntegrations(rt: SettingsRuntime): IntegrationsState {
         const outcome = await saveIntegrations(patch);
         if (!alive.current) return outcome;
         setFailed(!outcome.ok);
-        setMessage(outcome.ok ? '' : outcome.message);
+        setMessage(outcome.ok ? '' : publicText(outcome.message));
         if (outcome.ok) setView(outcome.view);
         return outcome;
       } finally {

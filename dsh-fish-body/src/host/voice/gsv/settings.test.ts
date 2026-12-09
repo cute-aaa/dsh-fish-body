@@ -6,12 +6,14 @@
  * Windows 路径必须转正斜杠（实测反斜杠会让 api_v2 的 `/set_*_weights` 抛 Errno 22）。
  */
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   EMPTY_GSV_SETTINGS,
   GSV_DEFAULT_BASE_URL,
   GSV_FIELD_BASE_URL,
   GSV_FIELD_VOICES_DIR,
+  gsvDefaultVoicesDir,
   gsvMissingFields,
   gsvSettingsOf,
   toPosixPath,
@@ -63,4 +65,22 @@ test('配置对象不是对象时不炸', () => {
 test('Windows 路径转正斜杠', () => {
   assert.equal(toPosixPath('D:\\AI\\x\\y.ckpt'), 'D:/AI/x/y.ckpt');
   assert.equal(toPosixPath('/already/posix'), '/already/posix');
+});
+
+test('配置路径：默认音色目录与 $DSH_HOME 别名在运行期展开', () => {
+  const roots = {
+    dshHome: 'D:/DSH_HOME',
+    dataRoot: 'D:/DSH_HOME/fish-body',
+    packageRoot: 'D:/DSH_HOME/plugins/dsh-fish-body',
+  };
+  assert.equal(gsvDefaultVoicesDir(roots), '$DSH_HOME/fish-body/voices');
+  assert.equal(gsvSettingsOf(undefined, roots).voicesDir, join(roots.dataRoot, 'voices'));
+  assert.equal(
+    gsvSettingsOf({ gsv: { voicesDir: '$DSH_HOME/fish-body/voices/custom' } }, roots).voicesDir,
+    join(roots.dataRoot, 'voices', 'custom'),
+  );
+  assert.equal(
+    gsvSettingsOf({ gsv: { startScript: '$DSH_HOME/scripts/start-gsv.ps1' } }, roots).startScript,
+    join(roots.dshHome, 'scripts', 'start-gsv.ps1'),
+  );
 });

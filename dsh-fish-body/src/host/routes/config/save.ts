@@ -16,6 +16,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { type RouteResult } from '../../http.ts';
 import type { PetRouteDeps, RouteInput } from '../types.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult } from '../result.ts';
+import { dirname } from 'node:path';
+import { PACKAGE_ROOT } from '../../paths.ts';
+import { displayPath } from '../../path-display.ts';
 
 /**
  * 写端点分发：PUT 保存用户层，POST 同步内置默认，其余方法 405。
@@ -54,9 +57,15 @@ async function saveUserLayer(deps: PetRouteDeps, input: RouteInput): Promise<Rou
     // 保存是白名单重建，existing 读不出来就等于把文件里剩下的内容整份丢掉，而且静默——
     // 所以回 needConfirm 让设置页弹窗（取消 = 不动文件；确认 = 带 ?force=1 强行重建）。
     if (input.url.searchParams.get('force') !== '1' && userConfigUnparsable(configPaths)) {
+      const aliases = {
+        dshHome: deps.dshHome ?? dirname(userRoot),
+        dataRoot: userRoot,
+        packageRoot: PACKAGE_ROOT,
+      };
       return failResult('user-config-unparsable', '用户配置无法解析，需确认后重建', {
         needConfirm: true,
         userFile: userConfigPath,
+        userFileDisplay: displayPath(userConfigPath, aliases),
       });
     }
     await mkdir(userRoot, { recursive: true });

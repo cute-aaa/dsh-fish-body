@@ -30,6 +30,10 @@ export interface VoiceField {
   readonly required?: boolean;
   /** 输入框占位或选择框缺省提示。 */
   readonly placeholder?: string;
+  /** 真正的生效默认值；空输入时可作为初值显示并保存。 */
+  readonly defaultValue?: string;
+  /** 值是路径：接口回显时用 `$DSH_HOME` 等稳定别名。 */
+  readonly isPath?: boolean;
   /** `select` 的候选值。 */
   readonly options?: readonly string[];
   /** 一句说明，设置页显示在控件下方。 */

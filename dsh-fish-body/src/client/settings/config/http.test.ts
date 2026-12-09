@@ -163,17 +163,31 @@ describe('saveConfig —— 写配置', () => {
     );
   });
 
-  test('user-config-unparsable：返回损坏结果并带出宿主给的真实写入路径', async () => {
+  test('user-config-unparsable：返回损坏结果并保留真实路径与 display 字段', async () => {
     await withFetch(
-      () => json({ ok: false, reason: 'user-config-unparsable', userFile: 'C:/x/main-config.jsonc' }),
+      () =>
+        json({
+          ok: false,
+          reason: 'user-config-unparsable',
+          userFile: 'C:/x/main-config.jsonc',
+          userFileDisplay: '$DSH_HOME/fish-body/config/main-config.jsonc',
+        }),
       async () => {
-        assert.deepEqual(await saveConfig(body, true), { kind: 'corrupt', userFile: 'C:/x/main-config.jsonc' });
+        assert.deepEqual(await saveConfig(body, true), {
+          kind: 'corrupt',
+          userFile: 'C:/x/main-config.jsonc',
+          userFileDisplay: '$DSH_HOME/fish-body/config/main-config.jsonc',
+        });
       },
     );
     await withFetch(
       () => json({ ok: false, reason: 'user-config-unparsable' }),
       async () => {
-        assert.deepEqual(await saveConfig(body, true), { kind: 'corrupt', userFile: null }, '没有 userFile 时也不能抛');
+        assert.deepEqual(
+          await saveConfig(body, true),
+          { kind: 'corrupt', userFile: null, userFileDisplay: null },
+          '没有 userFile 时也不能抛',
+        );
       },
     );
   });

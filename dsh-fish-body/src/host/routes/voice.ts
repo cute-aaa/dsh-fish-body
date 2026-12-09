@@ -16,11 +16,13 @@ import { voiceProviderOf, voiceProviderStatuses } from '../voice/registry.ts';
 import { readUserConfig } from '../config.ts';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { PACKAGE_ROOT } from '../paths.ts';
 import { providerConfigPath, readProviderConfig, writeProviderVoice } from '../voice/gsv/store.ts';
 import { gsvSettingsOf } from '../voice/gsv/settings.ts';
 import { startLogPath, startService, stopService } from '../voice/gsv/process.ts';
 import { requestExit } from '../voice/gsv/client.ts';
 import { handleVoicePackRoutes } from './voice-pack.ts';
+import { redactPathText } from '../path-display.ts';
 
 /**
  * 没有停止脚本时的停法：让 api_v2 自己退出。
@@ -82,7 +84,17 @@ export async function handleVoiceRoutes(deps: PetRouteDeps, input: RouteInput): 
       try {
         await provider.rescan();
       } catch (error) {
-        return failResult('generate-error', error instanceof Error ? error.message : String(error));
+        const pathRoots = {
+          dshHome: deps.dshHome ?? dirname(deps.userRoot),
+          dataRoot: deps.userRoot,
+          packageRoot: PACKAGE_ROOT,
+        };
+        return failResult(
+          'generate-error',
+          redactPathText(error instanceof Error ? error.message : String(error), pathRoots, [
+            providerConfigPath(deps.userRoot),
+          ]),
+        );
       }
     }
     // 结论一律从注册表现取（与 /voice/voices 同一份），不在这里另算一遍数量。
@@ -127,7 +139,17 @@ export async function handleVoiceRoutes(deps: PetRouteDeps, input: RouteInput): 
     try {
       await writeProviderVoice(providerConfigPath(deps.userRoot), providerId, voiceId);
     } catch (error) {
-      return failResult('generate-error', error instanceof Error ? error.message : String(error));
+      const pathRoots = {
+        dshHome: deps.dshHome ?? dirname(deps.userRoot),
+        dataRoot: deps.userRoot,
+        packageRoot: PACKAGE_ROOT,
+      };
+      return failResult(
+        'generate-error',
+        redactPathText(error instanceof Error ? error.message : String(error), pathRoots, [
+          providerConfigPath(deps.userRoot),
+        ]),
+      );
     }
     return okResult({ ok: true, provider: providerId, voice: voiceId, providers: voiceProviderStatuses() });
   }
@@ -136,7 +158,10 @@ export async function handleVoiceRoutes(deps: PetRouteDeps, input: RouteInput): 
   // 设置页按 `fields` 生成表单。普通项写 `<userRoot>/voice-providers.json`，密钥项写凭据库，
   // 两条写入路径的校验与错误码都在 `./voice-provider-config.ts`（这里只转发）。
   if (rest === 'voice/provider-config') {
-    return handleProviderConfig({ userRoot: deps.userRoot, optionalService: deps.optionalService }, input);
+    return handleProviderConfig(
+      { userRoot: deps.userRoot, dshHome: deps.dshHome, optionalService: deps.optionalService },
+      input,
+    );
   }
 
   // 播放音量（全局 0–1）：托盘「音量」子菜单写的就是它。写用户主配置后广播 config，
@@ -162,7 +187,15 @@ export async function handleVoiceRoutes(deps: PetRouteDeps, input: RouteInput): 
         'utf8',
       );
     } catch (error) {
-      return failResult('generate-error', error instanceof Error ? error.message : String(error));
+      const pathRoots = {
+        dshHome: deps.dshHome ?? dirname(deps.userRoot),
+        dataRoot: deps.userRoot,
+        packageRoot: PACKAGE_ROOT,
+      };
+      return failResult(
+        'generate-error',
+        redactPathText(error instanceof Error ? error.message : String(error), pathRoots, [deps.userConfigPath]),
+      );
     }
     // 广播 config：网页端据此重读 /config 并刷新播放增益（setVoiceConfig），当前播放中的那段不受影响。
     deps.state.writeSection('config', {});
@@ -188,7 +221,12 @@ export async function handleVoiceRoutes(deps: PetRouteDeps, input: RouteInput): 
     if (status.builtin) return failResult('bad-request', '内置实现没有进程可启停');
     if (providerId !== 'gsv') return failResult('unsupported', `实现 ${providerId} 未提供启停脚本`);
     if (action !== 'start' && action !== 'stop') return failResult('bad-request', 'action 只能是 start 或 stop');
-    const settings = gsvSettingsOf(readProviderConfig(providerConfigPath(deps.userRoot)));
+    const pathRoots = {
+      dshHome: deps.dshHome ?? dirname(deps.userRoot),
+      dataRoot: deps.userRoot,
+      packageRoot: PACKAGE_ROOT,
+    };
+    const settings = gsvSettingsOf(readProviderConfig(providerConfigPath(deps.userRoot)), pathRoots);
     // 停止优先用用户脚本；没配就走 api_v2 的标准 `/control?command=exit`（让服务自己退）。
     const result =
       action === 'start'
@@ -196,11 +234,18 @@ export async function handleVoiceRoutes(deps: PetRouteDeps, input: RouteInput): 
         : settings.stopScript
           ? await stopService(settings.stopScript)
           : await stopByControl(settings.baseURL);
-    if (!result.ok) return failResult('bad-request', result.message ?? '脚本执行失败');
+    const publicMessage = (message: string): string =>
+      redactPathText(message, pathRoots, [settings.startScript, settings.stopScript]);
+    if (!result.ok) return failResult('bad-request', publicMessage(result.message ?? '脚本执行失败'));
     // 停完立刻重探一次：不主动探的话，缓存结论最多还会「在线」20 秒，按钮状态看起来像没生效。
     // 启动不探——服务要加载几十秒，现在探只会把结论钉在「不可用」，由后台重探翻牌即可。
     if (action === 'stop') void voiceProviderOf(providerId)?.refresh?.();
-    return okResult({ ok: true, provider: providerId, action, ...(result.message ? { message: result.message } : {}) });
+    return okResult({
+      ok: true,
+      provider: providerId,
+      action,
+      ...(result.message ? { message: publicMessage(result.message) } : {}),
+    });
   }
 
   if (rest === 'voice/speak') {

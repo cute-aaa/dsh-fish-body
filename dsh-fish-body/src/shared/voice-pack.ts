@@ -13,6 +13,9 @@ export type PairStatusView = 'matched' | 'missing' | 'unpaired';
 /** 权重进音色目录的方式（与宿主同名同义）。 */
 export type PlacementView = 'hardlink' | 'copy';
 
+/** 参考文本上限（字符）：客户端与宿主共用，避免整文件回填后宿主才报错。 */
+export const VOICE_REF_TEXT_MAX_CHARS = 300;
+
 /** 一个权重候选。 */
 export interface WeightCandidateView {
   readonly path: string;
@@ -91,9 +94,11 @@ export interface WeightImportCandidateView {
 /** 一次导入提案。 */
 export interface WeightImportScanView {
   readonly root: string;
+  readonly displayRoot: string;
   readonly gptDirs: readonly string[];
   readonly sovitsDirs: readonly string[];
   readonly voicesDir: string;
+  readonly displayVoicesDir: string;
   readonly candidates: readonly WeightImportCandidateView[];
   readonly adopted: number;
   readonly notes: readonly string[];
@@ -312,9 +317,11 @@ export function readWeightImportScan(raw: unknown): WeightImportScanView | null 
     : [];
   return {
     root: str(entry.root),
+    displayRoot: str(entry.displayRoot) || str(entry.root),
     gptDirs: strList(entry.gptDirs),
     sovitsDirs: strList(entry.sovitsDirs),
     voicesDir: str(entry.voicesDir),
+    displayVoicesDir: str(entry.displayVoicesDir) || str(entry.voicesDir),
     candidates,
     adopted: num(entry.adopted),
     notes: strList(entry.notes),

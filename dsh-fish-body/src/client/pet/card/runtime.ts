@@ -89,6 +89,9 @@ export function createCardRuntime(rt: PetRuntime) {
     // 气泡锚点（相对舞台顶 px，负值 = 舞台顶以上）：方形画布的后端量出内容顶后回写；
     // null 表示本后端没量到（webm 不需要），CSS 用 10.8% 的兜底值。
     const [bubbleAnchor, setBubbleAnchor] = useState<number | null>(null);
+    // 渲染后端挂载失败的可读错误与重试计数：错误不能只写 console，否则用户只看到空舞台。
+    const [renderError, setRenderError] = useState<string | null>(null);
+    const [renderAttempt, setRenderAttempt] = useState(0);
 
     // 成品配置与工作状态的最新值：回调晚于状态更新，只能读 ref。
     const cfgRef = useRef(cfg);
@@ -137,7 +140,9 @@ export function createCardRuntime(rt: PetRuntime) {
       cfgRef,
       live: liveRef,
       lock,
+      mountAttempt: renderAttempt,
       onBubbleAnchor: setBubbleAnchor,
+      onMountError: setRenderError,
       pendingSquash: pendingSquashRef,
       petId: cfg.id,
       report: reportPlayback,
@@ -318,6 +323,8 @@ export function createCardRuntime(rt: PetRuntime) {
       fontTipPx: fontPx.tip,
       // 命中层几何随渲染方式变：webm 只覆盖画面中间那条，方形画布要连头顶一起覆盖。
       hitStyle: petHitStyle(cfg.renderer),
+      onRetryRender: () => setRenderAttempt((attempt) => attempt + 1),
+      renderError,
       marginX: margin.x,
       marginY: margin.y,
       name: cfg.name,

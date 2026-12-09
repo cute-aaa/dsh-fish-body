@@ -18,6 +18,9 @@ import type { CharacterSource } from '../persona/characters/types.ts';
 import { failResult, invalidJson, methodNotAllowed, okResult, payloadTooLarge } from './result.ts';
 import type { PetRouteDeps, RouteInput } from './types.ts';
 import type { RouteResult } from '../http.ts';
+import { dirname } from 'node:path';
+import { PACKAGE_ROOT } from '../paths.ts';
+import { displayPath, redactPathText } from '../path-display.ts';
 
 /** 路径前缀。 */
 const PREFIX = 'persona';
@@ -102,13 +105,24 @@ function isRouteResult(value: object): value is RouteResult {
 export async function handlePersonaRoutes(deps: PetRouteDeps, input: RouteInput): Promise<RouteResult | undefined> {
   const { body, method, rest, url } = input;
   if (rest !== PREFIX && !rest.startsWith(PREFIX + '/')) return undefined;
+  const dataRoot = deps.userRoot ?? dirname(deps.configPaths.userFile);
+  const pathRoots = {
+    dshHome: deps.dshHome ?? dirname(dataRoot),
+    dataRoot,
+    packageRoot: PACKAGE_ROOT,
+  };
 
   // GET /persona/sources（不带 pet 也要成功；带了未知 pet 回 unknown-pet）
   if (rest === PREFIX || rest === 'persona/sources') {
     if (method !== 'GET') return methodNotAllowed();
     const petParam = (url.searchParams.get('pet') ?? '').trim();
     const described = await deps.persona.describe();
-    const sources = described.map((source) => ({ ...source, lastScan: deps.persona.lastScan(source.id) ?? null }));
+    const sources = described.map((source) => ({
+      ...source,
+      ...(source.expectedPath === null ? {} : { expectedPathDisplay: displayPath(source.expectedPath, pathRoots) }),
+      ...(source.path === null ? {} : { pathDisplay: displayPath(source.path, pathRoots) }),
+      lastScan: deps.persona.lastScan(source.id) ?? null,
+    }));
     const listed = await deps.characters.list();
     const payload: Record<string, unknown> = {
       ok: true,
@@ -137,10 +151,14 @@ export async function handlePersonaRoutes(deps: PetRouteDeps, input: RouteInput)
     try {
       const outcome = await deps.persona.scan(source, path);
       if (!outcome.ok) {
+        const expectedPathDisplay =
+          outcome.expectedPath === undefined ? undefined : displayPath(outcome.expectedPath, pathRoots);
         return failResult(
           outcome.reason,
-          outcome.message,
-          outcome.expectedPath === undefined ? undefined : { extra: { expectedPath: outcome.expectedPath } },
+          redactPathText(outcome.message, pathRoots, [path ?? '', outcome.expectedPath ?? '']),
+          outcome.expectedPath === undefined
+            ? undefined
+            : { extra: { expectedPath: outcome.expectedPath, expectedPathDisplay } },
         );
       }
       return okResult({
@@ -152,7 +170,10 @@ export async function handlePersonaRoutes(deps: PetRouteDeps, input: RouteInput)
         skipped: outcome.skipped,
       });
     } catch (e) {
-      return failResult('settings-write-failed', `角色库写入失败：${e instanceof Error ? e.message : String(e)}`);
+      return failResult(
+        'settings-write-failed',
+        redactPathText(`角色库写入失败：${e instanceof Error ? e.message : String(e)}`, pathRoots, [path ?? '']),
+      );
     }
   }
 

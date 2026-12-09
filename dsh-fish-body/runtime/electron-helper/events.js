@@ -475,7 +475,11 @@ async function pollStateOnce() {
       if (change.path === 'sections.balance') applyBalanceLeaf(change.leaf);
       else if (change.path === 'sections.workStatus') applyWorkStatusLeaf(change.leaf);
       else if (change.path === 'sections.menu') applyMenuLeaf(change.leaf);
-      else if (change.path === 'sections.sessionFish') applyFishLeaf(change.leaf);
+      else if (change.path === 'sections.config') {
+        for (const s of sprites) {
+          if (typeof s.probeAnimationOptions === 'function') s.probeAnimationOptions();
+        }
+      } else if (change.path === 'sections.sessionFish') applyFishLeaf(change.leaf);
       else if (change.path.startsWith('pets.') && change.path.endsWith('.say')) {
         // 宠物 id 允许含点号：按前缀/后缀切片，绝不 split('.')
         applySayLeaf(change.path.slice('pets.'.length, -'.say'.length), change.leaf);

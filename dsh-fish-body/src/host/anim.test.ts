@@ -137,6 +137,13 @@ describe('decideAnim —— 名字校验', () => {
       assert.equal(decide({ name }).ok, true, `${name} 应可点播`);
     }
   });
+
+  test('配置存在但磁盘缺文件 → missing-animation（与未知名字分开）', () => {
+    const d = decide({ name: '东张西望', available: ['待机呼吸休闲'] });
+    assert.equal(d.ok, false);
+    assert.equal(d.ok === false && d.reason, 'missing-animation');
+    assert.match(d.ok === false ? d.message : '', /素材包|动画目录/);
+  });
 });
 
 describe('decideAnim —— 宠物选择', () => {

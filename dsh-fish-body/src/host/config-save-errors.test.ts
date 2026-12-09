@@ -77,6 +77,8 @@ test('config save errors: corrupt-file confirmation still prevents an overwrite'
   assert.equal(result.status, 200);
   assert.equal(result.body.reason, 'user-config-unparsable');
   assert.equal(result.body.needConfirm, true);
+  assert.equal(typeof result.body.userFileDisplay, 'string');
+  assert.match(String(result.body.userFileDisplay), /^\$DSH_HOME\/fish-body\/config\/main-config\.jsonc$/);
   assert.equal(readFileSync(file, 'utf8'), '{');
 });
 

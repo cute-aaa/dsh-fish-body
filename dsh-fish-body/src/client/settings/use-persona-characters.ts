@@ -11,6 +11,7 @@
 import { ROUTE_PATH } from '../../shared/constants.ts';
 import type { Feedback } from './feedback.ts';
 import type { SettingsRuntime } from './runtime.ts';
+import { publicText } from './public-path.ts';
 
 /** 一个来源的可用性描述（与 `GET /persona/sources` 同形）。 */
 export interface PersonaSourceView {
@@ -19,7 +20,11 @@ export interface PersonaSourceView {
   readonly kind: 'soul-card' | 'custom' | 'editor';
   readonly installed: boolean;
   readonly expectedPath: string | null;
+  /** 期望位置的稳定别名；旧宿主缺省时由客户端兜底脱敏。 */
+  readonly expectedPathDisplay?: string | null;
   readonly path: string | null;
+  /** 已安装命中位置的稳定别名。 */
+  readonly pathDisplay?: string | null;
   readonly scannable: boolean;
   readonly lastScan: { at: string; scanned: number; imported: number; reused: number } | null;
 }
@@ -205,7 +210,7 @@ export function usePersonaCharacters(
         path === undefined ? { source: sourceId } : { source: sourceId, path },
       );
       if (body === null || body.ok !== true) {
-        report({ kind: 'err', text: String(body?.message ?? t('personaScanFailed')) });
+        report({ kind: 'err', text: publicText(String(body?.message ?? t('personaScanFailed'))) });
         return null;
       }
       await refresh();
@@ -237,7 +242,7 @@ export function usePersonaCharacters(
     try {
       const body = await postJson('/persona/characters/apply', { pet: petId, characterId, writeName });
       if (body === null || body.ok !== true) {
-        report({ kind: 'err', text: String(body?.message ?? t('personaApplyFailed')) });
+        report({ kind: 'err', text: publicText(String(body?.message ?? t('personaApplyFailed'))) });
         return null;
       }
       const unchanged = body.unchanged === true;
@@ -279,7 +284,7 @@ export function usePersonaCharacters(
     try {
       const body = await postJson('/persona/characters/' + encodeURIComponent(characterId), undefined, 'DELETE');
       if (body === null || body.ok !== true) {
-        report({ kind: 'err', text: String(body?.message ?? t('personaRemoveFailed')) });
+        report({ kind: 'err', text: publicText(String(body?.message ?? t('personaRemoveFailed'))) });
         return false;
       }
       await refresh();
