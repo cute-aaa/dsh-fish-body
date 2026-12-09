@@ -11,8 +11,7 @@
  * 只解析不校验：缺项一律空串，由 provider 用「未配置 xx」这个理由让链跳到下一环。
  * @module dsh-fish-body/src/host/voice/gsv/settings
  */
-import { join } from 'node:path';
-import { displayPath, expandDisplayPath, type PathAliasRoots } from '../../path-display.ts';
+import { displayPath, expandDisplayPath, joinPathLike, type PathAliasRoots } from '../../path-display.ts';
 
 /** GSV 服务的默认地址：api_v2 的默认端口是 9880。 */
 export const GSV_DEFAULT_BASE_URL = 'http://127.0.0.1:9880';
@@ -22,7 +21,7 @@ export const GSV_DEFAULT_LANG = 'zh';
 
 /** 未配置时的音色包目录：数据根下的 `voices`。 */
 export function gsvDefaultVoicesDir(roots: PathAliasRoots): string {
-  return displayPath(join(roots.dataRoot, 'voices'), roots);
+  return displayPath(joinPathLike(roots.dataRoot, 'voices'), roots);
 }
 
 /** 缺「服务地址」时写给用户看的一项（进不可用理由，所以是人话而不是配置键）。 */
@@ -87,7 +86,7 @@ export function gsvSettingsOf(source: unknown, roots?: PathAliasRoots): GsvSetti
     configuredVoicesDir === ''
       ? roots === undefined
         ? ''
-        : join(roots.dataRoot, 'voices')
+        : joinPathLike(roots.dataRoot, 'voices')
       : roots === undefined
         ? configuredVoicesDir
         : expandDisplayPath(configuredVoicesDir, roots);

@@ -1,4 +1,7 @@
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { posix, win32 } from 'node:path';
+
+/** 与输入路径风格匹配的 node:path 实现；Windows 盘符/UNC 永远按 win32 解释。 */
+type PathApi = typeof win32;
 
 /** 路径别名展开所需的三个根。 */
 export interface PathAliasRoots {
@@ -16,6 +19,32 @@ const ALIASES = [
   ['$DSH_HOME', 'dshHome'],
   ['$DATA_ROOT', 'dataRoot'],
 ] as const;
+
+/** Windows 盘符或 UNC 路径优先按 win32 解释，其余按 POSIX。 */
+function pathApiOf(path: string): PathApi {
+  return /^(?:[A-Za-z]:[\\/]|\\\\)/.test(path.trim()) ? win32 : posix;
+}
+
+/**
+ * 按路径自身风格拼接，不跟随宿主平台。
+ *
+ * @param base - 基准路径。
+ * @param parts - 要追加的路径片段。
+ * @returns 使用基准路径风格的真实路径字符串。
+ */
+export function joinPathLike(base: string, ...parts: string[]): string {
+  return pathApiOf(base).join(base, ...parts);
+}
+
+/**
+ * 取路径的卷根并统一成正斜杠小写，用于跨平台比较同盘。
+ *
+ * @param path - Windows 盘符、UNC 或 POSIX 路径。
+ * @returns 例如 `d:/`、`//server/share/` 或 `/`。
+ */
+export function pathVolumeOf(path: string): string {
+  return pathApiOf(path).parse(path).root.replace(/\\/g, '/').toLowerCase();
+}
 
 /**
  * 把路径压成不可识别机器的省略形式：只保留末两级。
@@ -49,10 +78,12 @@ export function displayPath(path: string, roots: PathAliasRoots): string {
   if (path.trim() === '') return '';
   for (const [alias, key] of ALIASES) {
     const root = roots[key];
-    const rel = relative(resolve(root), resolve(path));
+    const api = pathApiOf(root);
+    if (pathApiOf(path) !== api) continue;
+    const rel = api.relative(api.resolve(root), api.resolve(path));
     if (rel === '') return alias;
-    if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) continue;
-    return alias + '/' + rel.split(sep).join('/');
+    if (rel === '..' || rel.startsWith('..' + api.sep) || api.isAbsolute(rel)) continue;
+    return alias + '/' + rel.split(api.sep).join('/');
   }
   return opaquePath(path);
 }
@@ -103,7 +134,8 @@ export function expandDisplayPath(value: string, roots: PathAliasRoots): string 
   for (const [alias, key] of ALIASES) {
     if (raw === alias) return roots[key];
     if (!raw.startsWith(alias + '/')) continue;
-    return resolve(roots[key], raw.slice(alias.length + 1));
+    const root = roots[key];
+    return pathApiOf(root).resolve(root, raw.slice(alias.length + 1));
   }
   return value;
 }

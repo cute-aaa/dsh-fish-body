@@ -15,7 +15,8 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { copyFile, link, mkdir, rename, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join, parse } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join } from 'node:path';
+import { pathVolumeOf } from '../../path-display.ts';
 import { toPosixPath, type GsvSettings } from './settings.ts';
 import { pairWeightsOf, versionOfWeightPath, voiceIdOfStem } from './voices.ts';
 import { VOICE_REF_TEXT_MAX_CHARS } from '../../../shared/voice-pack.ts';
@@ -239,27 +240,30 @@ export function idOfWeightPath(file: string): string {
  * @returns 同卷为 `true`；拿不到卷根（相对路径）时 `false`。
  */
 export function sameVolumeOf(a: string, b: string): boolean {
-  const deviceOf = (path: string): number | undefined => {
-    let current = path;
-    for (;;) {
-      try {
-        return statSync(current).dev;
-      } catch {
-        const parent = dirname(current);
-        if (parent === current) return undefined;
-        current = parent;
+  // 只有两侧都是宿主平台认识的绝对路径时，设备号才是真相；Windows 路径在 Linux 上
+  // 读 stat 会一路退到 cwd，反而把任意两个路径误判成同一盘。
+  if (isAbsolute(a) && isAbsolute(b)) {
+    const deviceOf = (path: string): number | undefined => {
+      let current = path;
+      for (;;) {
+        try {
+          return statSync(current).dev;
+        } catch {
+          const parent = dirname(current);
+          if (parent === current) return undefined;
+          current = parent;
+        }
       }
-    }
-  };
-  const leftDevice = deviceOf(a);
-  const rightDevice = deviceOf(b);
-  if (leftDevice !== undefined && rightDevice !== undefined) return leftDevice === rightDevice;
+    };
+    const leftDevice = deviceOf(a);
+    const rightDevice = deviceOf(b);
+    if (leftDevice !== undefined && rightDevice !== undefined) return leftDevice === rightDevice;
+  }
 
   // 两侧路径的来源不同（配置里是用户手写的反斜杠，候选是扫描器转过的正斜杠），
   // 所以卷根必须先统一分隔符再比——否则同盘也会被判成跨盘，界面上「引用」会无故置灰。
-  const volumeOf = (path: string): string => parse(path).root.replace(/\\/g, '/').toLowerCase();
-  const left = volumeOf(a);
-  const right = volumeOf(b);
+  const left = pathVolumeOf(a);
+  const right = pathVolumeOf(b);
   if (left === '' || right === '') return false;
   return left === right;
 }
