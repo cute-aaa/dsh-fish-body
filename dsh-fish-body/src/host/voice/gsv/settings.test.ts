@@ -6,7 +6,6 @@
  * Windows 路径必须转正斜杠（实测反斜杠会让 api_v2 的 `/set_*_weights` 抛 Errno 22）。
  */
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   EMPTY_GSV_SETTINGS,
@@ -74,13 +73,13 @@ test('配置路径：默认音色目录与 $DSH_HOME 别名在运行期展开', 
     packageRoot: 'D:/DSH_HOME/plugins/dsh-fish-body',
   };
   assert.equal(gsvDefaultVoicesDir(roots), '$DSH_HOME/fish-body/voices');
-  assert.equal(gsvSettingsOf(undefined, roots).voicesDir, join(roots.dataRoot, 'voices'));
+  assert.equal(gsvSettingsOf(undefined, roots).voicesDir, 'D:/DSH_HOME/fish-body/voices');
   assert.equal(
     gsvSettingsOf({ gsv: { voicesDir: '$DSH_HOME/fish-body/voices/custom' } }, roots).voicesDir,
-    join(roots.dataRoot, 'voices', 'custom'),
+    'D:/DSH_HOME/fish-body/voices/custom',
   );
   assert.equal(
     gsvSettingsOf({ gsv: { startScript: '$DSH_HOME/scripts/start-gsv.ps1' } }, roots).startScript,
-    join(roots.dshHome, 'scripts', 'start-gsv.ps1'),
+    'D:/DSH_HOME/scripts/start-gsv.ps1',
   );
 });

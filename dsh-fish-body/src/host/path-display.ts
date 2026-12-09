@@ -33,7 +33,9 @@ function pathApiOf(path: string): PathApi {
  * @returns 使用基准路径风格的真实路径字符串。
  */
 export function joinPathLike(base: string, ...parts: string[]): string {
-  return pathApiOf(base).join(base, ...parts);
+  return pathApiOf(base)
+    .join(base, ...parts)
+    .replace(/\\/g, '/');
 }
 
 /**
@@ -135,7 +137,9 @@ export function expandDisplayPath(value: string, roots: PathAliasRoots): string 
     if (raw === alias) return roots[key];
     if (!raw.startsWith(alias + '/')) continue;
     const root = roots[key];
-    return pathApiOf(root).resolve(root, raw.slice(alias.length + 1));
+    return pathApiOf(root)
+      .resolve(root, raw.slice(alias.length + 1))
+      .replace(/\\/g, '/');
   }
   return value;
 }
