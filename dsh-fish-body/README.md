@@ -1,96 +1,127 @@
 # dsh-fish-body 🐾
 
-一只住在 DeepSeek Harness 里的桌面宠物，一百余个透明动画，可多开、能上桌面。
+一只住在 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 里的桌面宠物。
+支持浏览器浮层、Electron 透明桌面窗和独立运行三种形态，内置多套皮肤、动作、语音、会话鱼与
+人设/记忆接入能力。
 
-安装与完整文档：**<https://github.com/cute-aaa/dsh-fish-body>**（fork 自 <https://github.com/PC2005-cloud/dsh-pet>，上游著作权归其原作者）
+## 安装
 
-## 设置页源码地图
+要求 DSH 与 Node.js `>=22.12.0`。
 
-「桌宠配置」设置页按功能分区：**桌宠 / 外观与手感 / 声音 / 对话 / 会话鱼 / 系统**。
-文件按**变化原因**切：一个分区有自己的状态与异步时才有自己的文件，只把几张卡排一下序的分区就地写在装配表里。
+### DSH 插件管理
 
-### 视觉与交互约定（改样式前先读这三条）
+打开 DSH 的「插件管理」，在安装框填：
 
-1. **说明只有两个出口**：卡片标题旁的 `?`（整卡语境）与字段标签的悬浮气泡。字段级问号已废弃——四十个问号把视线切碎，
-   而它们承载的信息大多能从标签本身读出来；真正会让人踩坑的那几条写成常显的 `note`。
-2. **控件只有一套规格**：28px 高、8px 圆角、`--pcg-*` 尺度变量；开关是开关视觉 + `checkbox` 语义，圆点是真节点
-   （不画在 `input::after` 上——替换元素的伪元素不保证生成）；颜色一律取 `--dsw-*` token。
-3. **动作分两层**：保存相关（撤销 / 取消 / 应用 / 确定 + 未保存条数）在底部常驻栏；维护相关（重启 / 重置 / 卸载，
-   以及「文件与目录」那棵树）在「系统」分区末尾，不占底部栏。
+```text
+dsh-fish-body
+```
 
-### 文件
+### 命令行
 
-| 文件                                            | 职责                                                                              |
-| ----------------------------------------------- | --------------------------------------------------------------------------------- |
-| `src/client/settings.ts`                        | 装配根：加载、写盘编排、未保存基线、快捷键与外壳（页头只剩分区标签条）            |
-| `src/client/settings/tabs.ts`                   | 分区表与分段标签条（加一个分区 = 表里加一行）                                     |
-| `src/client/settings/panels.ts`                 | 分区标识符 → 卡片装配                                                             |
-| `src/client/settings/snapshot.ts`               | 表单快照：各分区状态摊成与基线同形的对象                                          |
-| `src/client/settings/use-revert.ts`             | 「撤销改动」：重读配置与会话鱼，结论由加载状态落地                                |
-| `src/client/settings/pet-tab.ts`                | 桌宠分区：种类下拉 + 实例 chip + 选中实例的配置卡                                 |
-| `src/client/settings/pet-card.ts`               | 宠物卡：身份 / 显示与位置 / 功能 / 人设（折叠）                                   |
-| `src/client/settings/pet-card-parts.ts`         | 宠物卡的字段组（身份 / 显示 / 位置 / 尺寸覆盖）与头像格                           |
-| `src/client/settings/feel-tab.ts`               | 外观与手感分区：物理 / 动作频率 / 字体                                            |
-| `src/client/settings/character-card.ts`         | 角色卡：来源下拉 / 扫描 / 角色列表 / 应用 / 导入文档预览 / 只读说明               |
-| `src/client/settings/render-card.ts`            | 渲染卡：渲染方式 + 模型/皮肤同行 → 缺文件提示 → 位置 → 尺寸折叠                   |
-| `src/client/settings/skin-dirs.ts`              | 皮肤目录三行：用户 skin 三类桶的存在性 / 资源数 / 打开                            |
-| `src/client/settings/tree-row.ts`               | 树行绘制（文件卡与皮肤目录共用）                                                  |
-| `src/client/settings/window-behavior.ts`        | 窗口行为卡：鼠标穿透（这只）/ 锁定在当前屏幕（全部）                              |
-| `src/client/settings/physics-card.ts`           | 物理卡 + 「移动端效果」折叠（震动 / 倾斜 / 摇一摇）                               |
-| `src/client/settings/motion-card.ts`            | 动作频率卡（随机动作是纯读数，不给假输入框）                                      |
-| `src/client/settings/font-card.ts`              | 字体卡：字体 / 字号 / 跟随缩放                                                    |
-| `src/client/settings/fish-tab.ts`               | 会话鱼分区：启用与预览 / 播报 / 节奏                                              |
-| `src/client/settings/fish-fields.ts`            | 会话鱼的皮肤、大小与数量三格                                                      |
-| `src/client/settings/fish-skins.ts`             | 皮肤清单分组、当前项与失效判定（纯函数）                                          |
-| `src/client/settings/audio-tab.ts`              | 声音分区装配（总闸 → 事件 → 语音）                                                |
-| `src/client/settings/sfx-master-card.ts`        | 音效总闸卡：总开关 / 常驻预热 / 总音量                                            |
-| `src/client/settings/sfx-card.ts`               | 音效卡：槽位开关常显、明细收进折叠、hook 卡紧随                                   |
-| `src/client/settings/sfx-slot-row.ts`           | 槽位两张脸：紧凑列表（开关 + 试听 + 来源徽标）与明细行（路径 + 命名规则）         |
-| `src/client/settings/sfx-hooks.ts`              | 自定义 hook 卡：登记表单与名单                                                    |
-| `src/client/settings/voice-tab.ts`              | 语音分区：播报卡 + 本地语音接入卡                                                 |
-| `src/client/settings/voice-card.ts`             | 语音卡：四类播报 / 去表情 / 音色 / 音量 / 试听                                    |
-| `src/client/settings/voice-provider-card.ts`    | 本地语音（GSV）接入配置与启停                                                     |
-| `src/client/settings/model-tab.ts`              | 对话分区装配                                                                      |
-| `src/client/settings/model-card.ts`             | 模型卡 + 「这些开关要花多少 token」折叠                                           |
-| `src/client/settings/system-tab.ts`             | 系统分区装配（提醒 → 屏幕 → 快捷键 → 维护动作组）                                 |
-| `src/client/settings/system-card.ts`            | 提醒与桌面卡（含「测试弹窗」）                                                    |
-| `src/client/settings/maintenance-card.ts`       | 插件维护卡：重启 / 重置设置 / 页面说明（与备份、文件目录同属维护动作组）          |
-| `src/client/settings/backup-card.ts`            | 备份与恢复卡（放在维护动作组最前：只读，风险最低）                                |
-| `src/client/settings/shortcuts-card.ts`         | 快捷键参考卡（折叠）                                                              |
-| `src/client/settings/fs-card.ts`                | 「文件与目录」卡：路径树（每行一个「打开文件夹」）+ 运行时 + 卸载                 |
-| `src/client/settings/bar.ts`                    | 底部常驻栏：状态（未保存条数 / 保存结论 / 需重启条数）+ 撤销 / 取消 / 应用 / 确定 |
-| `src/client/settings/use-plugin-restart.ts`     | 插件自重启的唯一实现：是否先存盘由参数决定                                        |
-| `src/client/settings/restart-hint.ts`           | 「需重启插件后生效」的路径表：改动路径 → 是否要重建桌面窗口                       |
-| `src/client/settings/dialog.ts`                 | 确认 / 提示弹窗（删除、只剩一只、重置、恢复、配置损坏）                           |
-| `src/client/settings/ui.ts`                     | 共用小件：字段、卡头、小节、说明行、开关格、折叠卡、尺寸控件                      |
-| `src/client/settings/css.ts`                    | 样式注入入口：拼 `style/` 三段，按 `data-plugin-css` 去重                         |
-| `src/client/settings/style/tokens.ts`           | `--pcg-*` 尺度变量、入场关键帧与 `prefers-reduced-motion` 降级                    |
-| `src/client/settings/style/controls.ts`         | 控件层样式：输入、按钮、开关、分段标签、chip、滑块与两类自绘下拉                  |
-| `src/client/settings/style/cards.ts`            | 容器层样式：卡片、小节、列表行、折叠、底部栏、弹窗与容器查询                      |
-| `src/client/settings/use-*.ts`                  | 各分区的字段状态（宠物列表、全局、音效、语音、模型、外观、会话鱼、备份…）         |
-| `src/client/settings/use-persona-characters.ts` | 人设来源与角色库：加载、扫描、应用、删除                                          |
-| `src/client/settings/use-persona-import.ts`     | 文档导入：预算闸门 → 预览 → 落库                                                  |
-| `src/client/settings/use-persona-polish.ts`     | AI 润色：预览，应用才写草稿                                                       |
-| `src/client/settings/use-render-resources.ts`   | 三桶资源清单（`/skin/{root}/resources`）                                          |
-| `src/client/settings/config/`                   | 成品读取、HTTP 契约、保存与同步编排、表单校验                                     |
-| `src/client/settings/locales/`                  | 九种语言字典；`zh` 是键集真源                                                     |
+```sh
+# DSH 桌面应用
+dsh plugin --profile desktop add dsh-fish-body
 
-## 维护与回滚
+# dsh web
+dsh plugin --profile web add dsh-fish-body
+```
 
-| 想做的事                   | 怎么做                                                                                             |
-| -------------------------- | -------------------------------------------------------------------------------------------------- |
-| 重启插件（免重启 profile） | 设置页「系统 → 维护动作 → 重启」，或 `POST <插件路由>/plugin-restart`（有 HMR 时刷新页面即可）     |
-| 升级前留一份底             | `npm run rollback -- snapshot --label before-upgrade`，`--with-config` 连数据根的 `config/` 一起拍 |
-| 看有哪些底                 | `npm run rollback -- list`                                                                         |
-| 退回上一个可用状态         | `npm run rollback -- restore <id>`（默认干跑；加 `--apply` 执行，恢复前自动再拍 `pre-restore`）    |
-| 数据布局回滚               | `node scripts/migrate-layout.mjs --revert`（干跑）→ 加 `--apply`                                   |
-| 清掉旧快照                 | `npm run rollback -- prune <id> --apply`                                                           |
+### Release tarball
 
-- 快照收 `lib/`、`package.json`、`cordis.patch.yml`（+ 可选 `config/`），落在 `artifacts/rollback/`（已 gitignore）。
-  **不收** `data/`、`skin/`、`assets/pet/`、`node_modules/`、`dist-app/`——回滚不碰用户自己的东西。
-- 实现在 `src/host/rollback.ts`（纯逻辑 + 注入 fs）与 `scripts/rollback.mjs`（CLI，默认干跑）；
-  `scripts/` 不随 npm 包发布（`files` 白名单只留 `ensure-electron.mjs`），要回滚请在仓库里跑。
-- 设置页那边对应的入口：「系统 → 维护动作」（备份与恢复 / 文件与目录 / 重启 / 重置）；改到需要重建桌面窗口的项时，
-  字段下方会立刻出现「需重启插件后生效」，保存后底部栏给出「其中 n 项需重启」+「立即重启」。
+尚未使用 npm 或需要固定版本时，可直接安装 GitHub Release：
 
-许可：代码 MIT；**素材禁止商用**；二创在公开渠道须署名（同上链接）；第三方组件、字体与 Live2D Cubism Core 见 [`../NOTICE`](../NOTICE)。
+```sh
+dsh plugin --profile desktop add \
+  https://github.com/cute-aaa/dsh-fish-body/releases/download/v0.6.2/dsh-fish-body-0.6.2.tgz
+```
+
+### Windows 独立版
+
+不依赖 DSH 时，可下载
+[`dsh-fish-body-win-x64.zip`](https://github.com/cute-aaa/dsh-fish-body/releases/download/v0.6.2/dsh-fish-body-win-x64.zip)，
+解压后运行 `dsh-fish-body.exe`。
+
+安装完成后重开 DSH。运行中的宿主会缓存旧插件，只刷新页面不足以加载宿主半侧更新。
+
+## 主要能力
+
+- **三种渲染方式**：透明 WebM、分层 PNG 和 Live2D Cubism 4。
+- **一百余段动作**：待机、走动、吃饭、玩耍、工作、睡觉、碎碎念等；核心 9 段随包发布，其余由
+  extras 素材包按需下载。
+- **多开与物理**：同屏多只、独立大小和位置、拖拽甩抛、碰撞与 Q 弹反馈。
+- **会话联动**：工作状态动画、余额分档、系统通知、待办与周期性碎碎念。
+- **会话鱼**：为每条 DSH 会话生成可拖拽、可播报的小鱼，默认围绕桌宠移动。
+- **语音**：本地 GSV、在线 edge 与可选云端 TTS，支持语音播报和语音输入。
+- **人设与记忆**：兼容 Markdown 人设、SillyTavern 角色卡及常见 soul / memory 项目。
+- **隐私边界**：设置页使用 `$DSH_HOME`、`$DATA_ROOT`、`$PACKAGE` 展示路径；桌面 Helper
+  私有回调带进程级随机密钥与路径签名。
+
+## 首次启动
+
+默认宠物会出现在右上角。完整设置分为：
+
+| 分区       | 主要用途                         |
+| ---------- | -------------------------------- |
+| 桌宠       | 角色、头像、人设与显示位置       |
+| 外观与手感 | 渲染方式、皮肤、尺寸与物理参数   |
+| 声音       | 音效、TTS、语音输入与播报        |
+| 对话       | 模型、图片、动作联动与历史轮数   |
+| 会话鱼     | 皮肤、大小、数量与播报           |
+| 系统       | 素材、目录、兼容、记忆与维护动作 |
+
+内置两套 layered 皮肤、9 段核心动作、Dymon 字体和 Live2D 浏览器依赖。额外动画、表情包与
+Live2D Cubism Core 不随 npm 包分发，可在设置页按需下载或从本地导入。
+
+## 数据目录
+
+用户配置和素材保存在：
+
+```text
+$DSH_HOME/fish-body/
+```
+
+主要子目录包括 `config/`、`data/`、`skin/`、`packs/`、`cache/` 和 `runtime/`。卸载插件不会
+自动删除这些用户数据。
+
+## npm 包内容
+
+npm 包只发布运行所需文件：
+
+- `lib/`、`src/`、Electron Helper 与独立模式入口；
+- 9 段核心 WebM、内置 layered 皮肤、字体、音效与 Pixi/Live2D vendor；
+- 本 README、LICENSE 与 `package.json`。
+
+以下内容**不进入 npm 包**：仓库根 `README.md`、`docs/`、`prompts/`、截图、开发交接记录、
+CI 配置、测试规划与流程产物。它们可以在源码仓库公开，也可以只在本地保留，不影响安装和运行。
+
+## 安全
+
+- 发布前执行生产依赖漏洞审计，当前生产依赖为 0 已知漏洞。
+- GitHub Actions 固定到不可变提交 SHA。
+- 云端 TTS、余额、识屏等能力默认关闭；密钥由 DSH 凭据库管理，不写入插件配置。
+- 素材下载使用清单中的 SHA-256 校验，校验失败不会落地。
+
+安全问题请通过 GitHub 仓库的
+[SECURITY.md](https://github.com/cute-aaa/dsh-fish-body/blob/main/SECURITY.md) 报告。
+
+## 文档
+
+完整文档保留在源码仓库，不随 npm 包发布：
+
+- [用户操作手册](https://github.com/cute-aaa/dsh-fish-body/blob/main/docs/用户操作手册.md)
+- [安装说明](https://github.com/cute-aaa/dsh-fish-body/blob/main/INSTALL.md)
+- [配置说明](https://github.com/cute-aaa/dsh-fish-body/blob/main/CONFIG.md)
+- [HTTP API](https://github.com/cute-aaa/dsh-fish-body/blob/main/API.md)
+- [Live2D 安装](https://github.com/cute-aaa/dsh-fish-body/blob/main/docs/Live2D安装.md)
+- [更新日志](https://github.com/cute-aaa/dsh-fish-body/blob/main/CHANGELOG.md)
+
+## 许可
+
+- 代码：MIT。
+- 视觉素材与提示词：CC BY-NC-SA 4.0，禁止商业使用；公开二创需署名。
+- Dymon 字体：SIL Open Font License 1.1。
+- 第三方组件与 Live2D Cubism Core：分别遵循各自许可。
+
+完整分层许可见
+[LICENSE](https://github.com/cute-aaa/dsh-fish-body/blob/main/LICENSE) 与
+[NOTICE](https://github.com/cute-aaa/dsh-fish-body/blob/main/NOTICE)。

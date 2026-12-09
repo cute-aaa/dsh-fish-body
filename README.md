@@ -73,6 +73,8 @@ npm run build        # tsdown → lib/、desktop shared-core、tsc → lib/types
 - **图形化（桌面应用内）**：打开「插件管理」页，在安装框里填 `dsh-fish-body`，不用开终端。
 - **命令行**：`dsh plugin --profile <profile> add dsh-fish-body`，`<profile>` 按你在用的界面填——`dsh web` 填 `web`，桌面应用（Electron 版）填 `desktop`。
 
+> npm 包只包含运行所需代码、素材、包内 README 与许可证。仓库根文档、`docs/`、`prompts/`、截图和开发交接记录不会进入 npm tarball；完整文档继续在 GitHub 仓库提供。
+
 **不想装 DSH？** Release 里提供 Windows x64 绿色包 `dsh-fish-body-win-x64.zip`，解压后双击 `dsh-fish-body.exe` 就能跑——那是独立模式，不依赖 DSH 环境。
 
 装完**重开 DSH**（`dsh web` 用户则重启 `dsh web`）才生效——运行中的进程持有内存里的旧插件。宠物默认落在界面右上角。

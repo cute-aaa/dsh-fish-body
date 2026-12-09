@@ -118,6 +118,17 @@ exportsPlugin ? ok('client exports apply/inject/name') : fail('client.js missing
 
 // 两项声明缺任一个都装不进宿主：bundle 声明决定挂载声明，client 声明决定浏览器半侧注入。
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+const docsOnlyEntries = new Set(['docs', 'prompts', 'artifacts', '.github']);
+const bundledDocsOnly = Array.isArray(pkg.files)
+  ? pkg.files.filter((entry) => {
+      if (typeof entry !== 'string') return false;
+      const first = entry.replace(/\\/g, '/').split('/')[0];
+      return docsOnlyEntries.has(first);
+    })
+  : [];
+if (bundledDocsOnly.length > 0)
+  fail(`package.json files must not include docs-only paths: ${bundledDocsOnly.join(', ')}`);
+else ok('docs/prompts/artifacts/.github excluded from npm package');
 if (pkg.dsh?.bundle?.patch) ok('dsh.bundle.patch declared');
 else fail('package.json missing dsh.bundle.patch');
 if (pkg.dsh?.client?.platform === 'web') ok('dsh.client.web declared');
