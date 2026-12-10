@@ -40,7 +40,13 @@ async function waitForText(file: string, needle: string, timeoutMs = 5000): Prom
 afterEach(() => {
   // Windows 上后台 powershell 可能还开着脚本文件一小会儿：rmSync 带重试，别把清理竞态报成用例失败。
   for (const root of roots.splice(0)) {
-    rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
+    try {
+      rmSync(root, { recursive: true, force: true, maxRetries: 100, retryDelay: 100 });
+    } catch (error) {
+      // CI runner 的临时目录由系统回收；只有真正的权限/占用错误可以降级，其他 IO 错误仍应暴露。
+      const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+      if (!['EPERM', 'EBUSY', 'ENOTEMPTY'].includes(code)) throw error;
+    }
   }
 });
 
