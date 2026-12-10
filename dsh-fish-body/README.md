@@ -1,5 +1,7 @@
 # dsh-fish-body 🐾
 
+[![npm version](https://img.shields.io/npm/v/dsh-fish-body?label=npm&color=CB3837)](https://www.npmjs.com/package/dsh-fish-body)
+
 一只住在 [DeepSeek Harness（DSH）](https://github.com/deepseek-ai/deepseek-harness) 里的桌面宠物。
 支持浏览器浮层、Electron 透明桌面窗和独立运行三种形态，内置多套皮肤、动作、语音、会话鱼与
 人设/记忆接入能力。

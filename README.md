@@ -7,6 +7,7 @@
   <a href="https://awesome-dsh-plugin.com"><img alt="awesome dsh plugin" src="https://awesome-dsh-plugin.com/badge.svg"></a>
   <a href="https://github.com/cute-aaa/dsh-fish-body"><img alt="repo size" src="https://img.shields.io/github/repo-size/cute-aaa/dsh-fish-body"></a>
   <a href="https://github.com/cute-aaa/dsh-fish-body/issues"><img alt="issues" src="https://img.shields.io/github/issues/cute-aaa/dsh-fish-body"></a>
+  <a href="https://www.npmjs.com/package/dsh-fish-body"><img alt="npm version" src="https://img.shields.io/npm/v/dsh-fish-body?label=npm&color=CB3837"></a>
   <img alt="platform" src="https://img.shields.io/badge/platform-DeepSeek%20Harness%20Web-8A2BE2">
   <img alt="assets" src="https://img.shields.io/badge/assets-dynamic%20animations-ff69b4">
 </p>
@@ -73,7 +74,7 @@ npm run build        # tsdown → lib/、desktop shared-core、tsc → lib/types
 - **图形化（桌面应用内）**：打开「插件管理」页，在安装框里填 `dsh-fish-body`，不用开终端。
 - **命令行**：`dsh plugin --profile <profile> add dsh-fish-body`，`<profile>` 按你在用的界面填——`dsh web` 填 `web`，桌面应用（Electron 版）填 `desktop`。
 
-> npm 包只包含运行所需代码、素材、包内 README 与许可证。仓库根文档、`docs/`、`prompts/`、截图和开发交接记录不会进入 npm tarball；完整文档继续在 GitHub 仓库提供。
+> npm 包 [`dsh-fish-body`](https://www.npmjs.com/package/dsh-fish-body) 只包含运行所需代码、素材、包内 README 与许可证。仓库根文档、`docs/`、`prompts/`、截图和开发交接记录不会进入 npm tarball；完整文档继续在 GitHub 仓库提供。
 
 **不想装 DSH？** Release 里提供 Windows x64 绿色包 `dsh-fish-body-win-x64.zip`，解压后双击 `dsh-fish-body.exe` 就能跑——那是独立模式，不依赖 DSH 环境。
 
